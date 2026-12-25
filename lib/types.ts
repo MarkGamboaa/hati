@@ -1,0 +1,111 @@
+import type { Centavos } from "./money";
+
+export type Role = "owner" | "member";
+export type ExpenseCategory = "recurring" | "installment" | "one_off";
+export type ExpenseStatus = "draft" | "unpaid" | "partial" | "paid";
+export type SettlementMethod = "GCash" | "Maya" | "Bank Transfer" | "Cash";
+export const SETTLEMENT_METHODS: SettlementMethod[] = ["GCash", "Maya", "Bank Transfer", "Cash"];
+
+export type SplitMode = "equal" | "exact" | "percent" | "full";
+
+/** Stored in recurring_templates.default_splits_json / installment_plans.split_json. */
+export type SplitRule = {
+  mode: SplitMode;
+  /**
+   * equal: members taking part (empty = everyone)
+   * exact: value = centavos per member
+   * percent: value = basis points (10000 = 100%)
+   * full: exactly one member carries 100%
+   */
+  shares: { member_id: string; value?: number }[];
+};
+
+export type Household = { id: string; name: string };
+
+export type Member = {
+  id: string;
+  household_id: string;
+  auth_user_id: string | null;
+  email: string;
+  display_name: string;
+  role: Role;
+  avatar_url: string | null;
+  sort_order: number;
+};
+
+export type BillingAccount = {
+  id: string;
+  household_id: string;
+  name: string;
+  cutoff_day: number | null;
+  due_day: number | null;
+};
+
+export type RecurringTemplate = {
+  id: string;
+  household_id: string;
+  title: string;
+  default_payer_id: string;
+  billing_day: number;
+  default_splits_json: SplitRule;
+  default_amount_centavos: Centavos | null;
+  is_active: boolean;
+};
+
+export type InstallmentPlan = {
+  id: string;
+  household_id: string;
+  title: string;
+  principal_centavos: Centavos;
+  fee_centavos: Centavos;
+  term_months: number;
+  first_cycle_month: string;
+  paid_by_member_id: string;
+  billing_account_id: string | null;
+  split_json: SplitRule;
+  created_at: string;
+};
+
+export type ExpenseSplit = { id?: string; expense_id?: string; member_id: string; owed_centavos: Centavos };
+
+export type Expense = {
+  id: string;
+  household_id: string;
+  title: string;
+  total_centavos: Centavos;
+  paid_by_member_id: string;
+  billing_account_id: string | null;
+  expense_date: string;
+  cycle_month: string;
+  due_date: string | null;
+  category: ExpenseCategory;
+  template_id: string | null;
+  installment_group_id: string | null;
+  installment_no: number | null;
+  installment_total: number | null;
+  status: ExpenseStatus;
+  notes: string | null;
+  created_by_member_id: string | null;
+  created_at: string;
+  expense_splits: ExpenseSplit[];
+};
+
+export type Settlement = {
+  id: string;
+  household_id: string;
+  from_member_id: string;
+  to_member_id: string;
+  amount_centavos: Centavos;
+  cycle_month: string;
+  method: SettlementMethod;
+  settled_at: string;
+  note: string | null;
+  created_by_member_id: string | null;
+};
+
+export type AllowedEmail = {
+  email: string;
+  household_id: string;
+  role: Role;
+  display_name: string | null;
+};
