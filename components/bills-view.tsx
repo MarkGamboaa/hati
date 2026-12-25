@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatCycle, formatShortDate, todayISO } from "@/lib/cycle";
+import { dateInCycle, formatCycle, formatShortDate, todayISO } from "@/lib/cycle";
 import { centavosToInput, formatPeso, parsePeso } from "@/lib/money";
 import type { Expense, Member, RecurringTemplate, SplitRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -248,14 +248,19 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
   );
 
   const missingTemplates = useMemo(() => {
-    const existingIds = new Set(expenses.map((e) => e.template_id).filter(Boolean));
+    const existingKeys = new Set(
+      expenses.filter((e) => e.template_id).map((e) => `${e.template_id}|${e.due_date ?? ""}`),
+    );
     return templates.filter((t) => {
-      if (!t.is_active || existingIds.has(t.id)) return false;
-      if (t.default_payer_id === viewer.id) return true;
+      if (!t.is_active) return false;
       const shares = t.default_splits_json?.shares ?? [];
-      return shares.length === 0 || shares.some((s) => s.member_id === viewer.id);
+      const involved = t.default_payer_id === viewer.id || shares.length === 0 || shares.some((s) => s.member_id === viewer.id);
+      if (!involved) return false;
+      const secondDay = t.default_splits_json?.second_day ?? null;
+      const days = secondDay && secondDay !== t.billing_day ? [t.billing_day, secondDay] : [t.billing_day];
+      return days.some((d) => !existingKeys.has(`${t.id}|${dateInCycle(cycle, d)}`));
     });
-  }, [expenses, templates, viewer.id]);
+  }, [expenses, templates, viewer.id, cycle]);
 
   const filtered = useMemo(() => {
     if (filter === "all") return optimisticBills;

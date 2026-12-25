@@ -1,9 +1,19 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { Toaster } from "sonner";
 import { cn } from "@/lib/utils";
+
+const emptySubscribe = () => () => {};
+function useIsHydrated() {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+}
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return (
@@ -15,8 +25,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 }
 
 function ThemedToaster() {
+  const hydrated = useIsHydrated();
   const { resolvedTheme } = useTheme();
-  return <Toaster position="top-center" theme={resolvedTheme === "dark" ? "dark" : "light"} richColors closeButton={false} />;
+  return (
+    <Toaster
+      position="top-center"
+      theme={hydrated && resolvedTheme === "dark" ? "dark" : "light"}
+      richColors
+      closeButton={false}
+    />
+  );
 }
 
 const OPTIONS = [
@@ -26,8 +44,9 @@ const OPTIONS = [
 ] as const;
 
 export function ThemeSegmented() {
+  const hydrated = useIsHydrated();
   const { theme, setTheme } = useTheme();
-  const current = theme ?? "system";
+  const current = hydrated ? (theme ?? "system") : null;
 
   return (
     <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">

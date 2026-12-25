@@ -72,28 +72,45 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
 
   // Template drawer
   const [tplOpen, setTplOpen] = useState(false);
+  const [tplMode, setTplMode] = useState<"bill" | "allowance">("bill");
   const [tplId, setTplId] = useState<string | undefined>(undefined);
   const [tplTitle, setTplTitle] = useState("");
   const [tplPayer, setTplPayer] = useState(viewer.id);
-  const [tplDay, setTplDay] = useState("15");
+  const [tplAllowanceFrom, setTplAllowanceFrom] = useState(() => members.find((m) => m.id !== viewer.id)?.id ?? viewer.id);
+  const [tplAllowanceTo, setTplAllowanceTo] = useState(viewer.id);
+  const [tplDay, setTplDay] = useState("5");
+  const [tplSecondDay, setTplSecondDay] = useState("");
   const [tplAmount, setTplAmount] = useState("");
   const [tplSplit, setTplSplit] = useState<SplitRule>({ mode: "equal", shares: members.map((m) => ({ member_id: m.id })) });
 
   const openNewTemplate = () => {
     setTplId(undefined);
+    setTplMode("bill");
     setTplTitle("");
     setTplPayer(viewer.id);
-    setTplDay("15");
+    setTplAllowanceFrom(members.find((m) => m.id !== viewer.id)?.id ?? viewer.id);
+    setTplAllowanceTo(viewer.id);
+    setTplDay("5");
+    setTplSecondDay("");
     setTplAmount("");
     setTplSplit({ mode: "equal", shares: members.map((m) => ({ member_id: m.id })) });
     setTplOpen(true);
   };
 
   const openEditTemplate = (t: RecurringTemplate) => {
+    const isAllowance =
+      t.default_splits_json.mode === "full" &&
+      t.default_splits_json.shares.length === 1 &&
+      t.default_splits_json.shares[0].member_id !== t.default_payer_id &&
+      /allowance/i.test(t.title);
     setTplId(t.id);
+    setTplMode(isAllowance ? "allowance" : "bill");
     setTplTitle(t.title);
     setTplPayer(t.default_payer_id);
+    setTplAllowanceFrom(t.default_splits_json.shares[0]?.member_id ?? members.find((m) => m.id !== t.default_payer_id)?.id ?? viewer.id);
+    setTplAllowanceTo(t.default_payer_id);
     setTplDay(String(t.billing_day));
+    setTplSecondDay(t.default_splits_json.second_day ? String(t.default_splits_json.second_day) : "");
     setTplAmount(t.default_amount_centavos ? centavosToInput(t.default_amount_centavos) : "");
     setTplSplit(t.default_splits_json);
     setTplOpen(true);
@@ -161,17 +178,34 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
     e.preventDefault();
     const parsedAmount = tplAmount.trim() ? parsePeso(tplAmount) : null;
     if (tplAmount.trim() && (parsedAmount === null || parsedAmount < 0)) {
-      toast.error("Enter a valid default amount or leave it blank.");
+      toast.error("Enter a valid amount or leave it blank.");
       return;
     }
+    if (tplMode === "allowance" && tplAllowanceFrom === tplAllowanceTo) {
+      toast.error("Pick two different people.");
+      return;
+    }
+    const firstDay = Number(tplDay);
+    const secondDay = tplMode === "allowance" && tplSecondDay.trim() ? Number(tplSecondDay) : null;
+    if (secondDay !== null && (!Number.isInteger(secondDay) || secondDay < 1 || secondDay > 31 || secondDay === firstDay)) {
+      toast.error("Enter a different 2nd day between 1 and 31.");
+      return;
+    }
+
+    const defaultPayerId = tplMode === "allowance" ? tplAllowanceTo : tplPayer;
+    const split: SplitRule =
+      tplMode === "allowance"
+        ? { mode: "full", shares: [{ member_id: tplAllowanceFrom }], second_day: secondDay }
+        : { ...tplSplit, second_day: null };
+
     startTransition(async () => {
       const res = await saveTemplate({
         id: tplId,
         title: tplTitle,
-        default_payer_id: tplPayer,
-        billing_day: Number(tplDay),
+        default_payer_id: defaultPayerId,
+        billing_day: firstDay,
         default_amount_centavos: parsedAmount,
-        split: tplSplit,
+        split,
         is_active: true,
       });
       if (!res.ok) {
@@ -362,7 +396,10 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-foreground">{t.title}</p>
                   <p className="text-xs text-muted-foreground">
-                    {memberMap.get(t.default_payer_id)?.display_name ?? "Owner"} · due {ordinal(t.billing_day)}
+                    {memberMap.get(t.default_payer_id)?.display_name ?? "Owner"} ·{" "}
+                    {t.default_splits_json.second_day
+                      ? `${ordinal(t.billing_day)} & ${ordinal(t.default_splits_json.second_day)}`
+                      : `due ${ordinal(t.billing_day)}`}
                     {t.default_amount_centavos ? ` · ${formatPeso(t.default_amount_centavos)}` : " · variable"}
                   </p>
                 </div>
@@ -525,82 +562,189 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
         <DrawerContent>
           <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
             <DrawerHeader className="px-0">
-              <DrawerTitle>{tplId ? "Edit template" : "New recurring bill"}</DrawerTitle>
+              <DrawerTitle>{tplId ? "Edit recurring" : "New recurring"}</DrawerTitle>
             </DrawerHeader>
 
             <form onSubmit={handleSaveTemplate} className="space-y-4 pt-2">
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+                <button
+                  type="button"
+                  onClick={() => setTplMode("bill")}
+                  className={`h-9 rounded-lg text-xs font-medium transition-colors ${
+                    tplMode === "bill" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Shared bill
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTplMode("allowance");
+                    if (!tplTitle.trim()) setTplTitle("Allowance");
+                  }}
+                  className={`h-9 rounded-lg text-xs font-medium transition-colors ${
+                    tplMode === "allowance" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Allowance
+                </button>
+              </div>
+
               <div className="space-y-1.5">
-                <Label htmlFor="tpl-title">Bill name</Label>
+                <Label htmlFor="tpl-title">{tplMode === "allowance" ? "Name" : "Bill name"}</Label>
                 <Input
                   id="tpl-title"
                   value={tplTitle}
                   onChange={(e) => setTplTitle(e.target.value)}
-                  placeholder="e.g. Meralco, DITO Broadband"
+                  placeholder={tplMode === "allowance" ? "e.g. Allowance (5th)" : "e.g. Meralco, DITO Broadband"}
                   className="h-11"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="tpl-payer">Default payer</Label>
-                  <select
-                    id="tpl-payer"
-                    value={tplPayer}
-                    onChange={(e) => setTplPayer(e.target.value)}
-                    className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                  >
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="tpl-day">Typical due day</Label>
-                  <Input
-                    id="tpl-day"
-                    type="number"
-                    min={1}
-                    max={31}
-                    value={tplDay}
-                    onChange={(e) => setTplDay(e.target.value)}
-                    className="h-11 tabular-nums"
-                    required
-                  />
-                </div>
-              </div>
+              {tplMode === "allowance" ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tpl-from">From</Label>
+                      <select
+                        id="tpl-from"
+                        value={tplAllowanceFrom}
+                        onChange={(e) => setTplAllowanceFrom(e.target.value)}
+                        className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                      >
+                        {members.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.display_name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tpl-to">To</Label>
+                      <select
+                        id="tpl-to"
+                        value={tplAllowanceTo}
+                        onChange={(e) => setTplAllowanceTo(e.target.value)}
+                        className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                      >
+                        {members.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.display_name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="tpl-amount">Fixed amount (leave blank for variable bills)</Label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-                  <Input
-                    id="tpl-amount"
-                    type="text"
-                    inputMode="decimal"
-                    value={tplAmount}
-                    onChange={(e) => setTplAmount(e.target.value)}
-                    placeholder="Optional (e.g. 1499.00)"
-                    className="h-11 pl-7 tabular-nums"
-                  />
-                </div>
-              </div>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tpl-day">1st day</Label>
+                      <Input
+                        id="tpl-day"
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={tplDay}
+                        onChange={(e) => setTplDay(e.target.value)}
+                        className="h-11 tabular-nums"
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tpl-day-2">2nd day</Label>
+                      <Input
+                        id="tpl-day-2"
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={tplSecondDay}
+                        onChange={(e) => setTplSecondDay(e.target.value)}
+                        placeholder="e.g. 20"
+                        className="h-11 tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tpl-amount">Amount</Label>
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
+                        <Input
+                          id="tpl-amount"
+                          type="text"
+                          inputMode="decimal"
+                          value={tplAmount}
+                          onChange={(e) => setTplAmount(e.target.value)}
+                          placeholder="2500"
+                          className="h-11 pl-7 tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tpl-payer">Default payer</Label>
+                      <select
+                        id="tpl-payer"
+                        value={tplPayer}
+                        onChange={(e) => setTplPayer(e.target.value)}
+                        className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                      >
+                        {members.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.display_name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tpl-day">Typical due day</Label>
+                      <Input
+                        id="tpl-day"
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={tplDay}
+                        onChange={(e) => setTplDay(e.target.value)}
+                        className="h-11 tabular-nums"
+                        required
+                      />
+                    </div>
+                  </div>
 
-              <div className="space-y-1.5">
-                <Label>Default split</Label>
-                <SplitEditor
-                  members={members}
-                  totalCentavos={parsePeso(tplAmount) ?? 0}
-                  value={tplSplit}
-                  onChange={setTplSplit}
-                  allowNoTotal
-                />
-              </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="tpl-amount">Fixed amount (leave blank for variable bills)</Label>
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
+                      <Input
+                        id="tpl-amount"
+                        type="text"
+                        inputMode="decimal"
+                        value={tplAmount}
+                        onChange={(e) => setTplAmount(e.target.value)}
+                        placeholder="Optional (e.g. 1499.00)"
+                        className="h-11 pl-7 tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label>Default split</Label>
+                    <SplitEditor
+                      members={members}
+                      totalCentavos={parsePeso(tplAmount) ?? 0}
+                      value={tplSplit}
+                      onChange={setTplSplit}
+                      allowNoTotal
+                    />
+                  </div>
+                </>
+              )}
 
               <Button type="submit" size="lg" className="w-full" disabled={pending}>
-                {pending ? "Saving…" : "Save template"}
+                {pending ? "Saving…" : "Save"}
               </Button>
             </form>
           </div>

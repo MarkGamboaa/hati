@@ -12,6 +12,7 @@ const positiveCentavos = centavos.positive("Enter an amount above ₱0.00.");
 export const splitRuleSchema = z.object({
   mode: z.enum(["equal", "exact", "percent", "full"]),
   shares: z.array(z.object({ member_id: id, value: z.number().int().nonnegative().optional() })).max(20),
+  second_day: z.number().int().min(1).max(31).nullable().optional(),
 });
 
 export const expenseInput = z.object({

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { getViewer } from "@/lib/data";
-import { addMonths, dateInCycle, todayISO } from "@/lib/cycle";
+import { addMonths, dateInCycle, ordinal, todayISO } from "@/lib/cycle";
 import { computeLedger } from "@/lib/netting";
 import { sliceInstallments } from "@/lib/money";
 import { resolveSplits, SplitError } from "@/lib/split";
@@ -206,34 +206,50 @@ export async function generateMonthBills(rawCycle: string): Promise<ActionResult
         .eq("household_id", hid)
         .eq("is_active", true)
         .overrideTypes<RecurringTemplate[], { merge: false }>(),
-      supabase.from("expenses").select("template_id").eq("household_id", hid).eq("cycle_month", cycle).not("template_id", "is", null),
+      supabase
+        .from("expenses")
+        .select("template_id, due_date")
+        .eq("household_id", hid)
+        .eq("cycle_month", cycle)
+        .not("template_id", "is", null),
     ]);
     if (tErr) throw new Error(tErr.message);
     if (eErr) throw new Error(eErr.message);
 
-    const have = new Set((existing ?? []).map((r: { template_id: string }) => r.template_id));
-    const missing = (templates ?? []).filter((t) => templateIncludesMember(t, member.id) && !have.has(t.id));
-    if (missing.length === 0) return done({ created: 0 });
+    const have = new Set(
+      (existing ?? []).map((r: { template_id: string; due_date: string | null }) => `${r.template_id}|${r.due_date ?? ""}`),
+    );
+    const items = (templates ?? [])
+      .filter((t) => templateIncludesMember(t, member.id))
+      .flatMap((t) => {
+        const secondDay = t.default_splits_json?.second_day ?? null;
+        const days = secondDay && secondDay !== t.billing_day ? [t.billing_day, secondDay] : [t.billing_day];
+        const amount = t.default_amount_centavos ?? 0;
+        const hasAmount = amount > 0;
+        return days
+          .map((day) => {
+            const due = dateInCycle(cycle, day);
+            if (have.has(`${t.id}|${due}`)) return null;
+            return {
+              expense: {
+                household_id: hid,
+                title: days.length > 1 ? `${t.title} (${ordinal(day)})` : t.title,
+                total_centavos: amount,
+                paid_by_member_id: t.default_payer_id,
+                expense_date: due,
+                cycle_month: cycle,
+                due_date: due,
+                category: "recurring",
+                template_id: t.id,
+                status: hasAmount ? "unpaid" : "draft",
+              },
+              splits: hasAmount ? resolveSplits(amount, t.default_splits_json, memberIds) : [],
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+      });
 
-    const items = missing.map((t) => {
-      const amount = t.default_amount_centavos ?? 0;
-      const hasAmount = amount > 0;
-      return {
-        expense: {
-          household_id: hid,
-          title: t.title,
-          total_centavos: amount,
-          paid_by_member_id: t.default_payer_id,
-          expense_date: dateInCycle(cycle, t.billing_day),
-          cycle_month: cycle,
-          due_date: dateInCycle(cycle, t.billing_day),
-          category: "recurring",
-          template_id: t.id,
-          status: hasAmount ? "unpaid" : "draft",
-        },
-        splits: hasAmount ? resolveSplits(amount, t.default_splits_json, memberIds) : [],
-      };
-    });
+    if (items.length === 0) return done({ created: 0 });
 
     const { error } = await supabase.rpc("insert_expenses", { p_items: items });
     if (error) throw new Error(error.message);
@@ -799,6 +815,13 @@ export async function deleteTemplate(rawId: string): Promise<ActionResult> {
   try {
     const id = idInput.parse(rawId);
     const { supabase, member } = await context();
+    // Clean up any untouched draft rows generated from this template before deleting it.
+    await supabase
+      .from("expenses")
+      .delete()
+      .eq("template_id", id)
+      .eq("household_id", member.household_id)
+      .eq("status", "draft");
     const { error } = await supabase.from("recurring_templates").delete().eq("id", id).eq("household_id", member.household_id);
     if (error) throw new Error(error.message);
     return done();

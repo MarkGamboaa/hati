@@ -18,6 +18,8 @@ export type SplitRule = {
    * full: exactly one member carries 100%
    */
   shares: { member_id: string; value?: number }[];
+  /** Optional second day of the month (1..31) for twice-a-month templates (e.g. 5th & 20th). */
+  second_day?: number | null;
 };
 
 export type Household = { id: string; name: string };
