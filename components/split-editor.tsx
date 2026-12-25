@@ -111,7 +111,7 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
                 className={cn(
                   "flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors",
                   active
-                    ? "border-foreground bg-foreground text-background"
+                    ? "border-primary bg-primary text-primary-foreground"
                     : "border-border bg-card text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -137,7 +137,7 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
                 className={cn(
                   "min-h-11 rounded-xl border px-4 py-2 text-sm font-medium transition-colors",
                   active
-                    ? "border-foreground bg-foreground text-background"
+                    ? "border-primary bg-primary text-primary-foreground"
                     : "border-border bg-card text-muted-foreground hover:text-foreground",
                 )}
               >

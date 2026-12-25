@@ -5,6 +5,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CalendarClock, Home, Plus, Receipt, Settings } from "lucide-react";
 import { AddSheet, type AddSheetTab } from "@/components/add-sheet";
+import { HatiLogo } from "@/components/hati-logo";
+import { MemberAvatar } from "@/components/member-avatar";
+import { ThemeQuickToggle } from "@/components/theme-provider";
+import { Button } from "@/components/ui/button";
 import { currentCycle } from "@/lib/cycle";
 import type { BillingAccount, Member } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -29,12 +33,20 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
     setAddOpen(true);
   };
 
-  const navItem = (href: string, label: string, Icon: typeof Home, active: boolean) => (
+  const links = [
+    { href: `/${suffix}`, label: "Home", Icon: Home, active: pathname === "/" },
+    { href: `/bills${suffix}`, label: "Bills", Icon: Receipt, active: pathname.startsWith("/bills") },
+    { href: `/installments${suffix}`, label: "Installments", Icon: CalendarClock, active: pathname.startsWith("/installments") },
+    { href: "/settings", label: "Settings", Icon: Settings, active: pathname.startsWith("/settings") },
+  ];
+
+  const mobileNavItem = ({ href, label, Icon, active }: (typeof links)[number]) => (
     <Link
+      key={label}
       href={href}
       className={cn(
         "flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
-        active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+        active ? "text-primary" : "text-muted-foreground hover:text-foreground",
       )}
     >
       <Icon className="size-5" strokeWidth={active ? 2.2 : 1.75} />
@@ -43,30 +55,86 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
   );
 
   return (
-    <div className="min-h-dvh bg-background">
-      <main className="mx-auto w-full max-w-lg px-4 pt-4 pb-nav">{children}</main>
+    <div className="min-h-dvh bg-background md:flex">
+      {/* Desktop Sidebar (Mercury-inspired calm monochrome rail) */}
+      <aside
+        aria-label="Sidebar navigation"
+        className="hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-56 md:flex-col md:border-r md:border-border md:bg-card"
+      >
+        <div className="flex items-center justify-between px-5 pt-6 pb-5">
+          <div className="flex items-center gap-2.5">
+            <HatiLogo className="size-8" />
+            <span className="text-base font-semibold tracking-tight text-foreground">Hati</span>
+          </div>
+          <ThemeQuickToggle />
+        </div>
 
+        <div className="px-3.5 pb-4">
+          <Button type="button" onClick={openAdd} size="sm" className="h-10 w-full justify-center rounded-lg">
+            <Plus className="size-4" strokeWidth={2.25} />
+            <span>New</span>
+          </Button>
+        </div>
+
+        <nav className="flex-1 space-y-0.5 px-3">
+          {links.map(({ href, label, Icon, active }) => (
+            <Link
+              key={label}
+              href={href}
+              className={cn(
+                "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors",
+                active
+                  ? "bg-primary/12 text-primary"
+                  : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+              )}
+            >
+              <Icon className="size-4" strokeWidth={active ? 2.1 : 1.75} />
+              <span>{label}</span>
+            </Link>
+          ))}
+        </nav>
+
+        <Link
+          href="/profile"
+          className="flex items-center gap-2.5 border-t border-border px-4 py-3.5 transition-colors hover:bg-muted/50"
+        >
+          <MemberAvatar name={viewer.display_name} src={viewer.avatar_url} className="size-8 text-[11px]" />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium leading-tight text-foreground">{viewer.display_name}</p>
+            <p className="truncate text-[11px] text-muted-foreground">{viewer.email}</p>
+          </div>
+        </Link>
+      </aside>
+
+      {/* Main Content */}
+      <div className="min-w-0 flex-1 md:pl-56">
+        <main className="mx-auto w-full max-w-lg px-4 pt-5 pb-nav md:max-w-5xl md:px-10 md:pt-9 md:pb-14">
+          {children}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Primary"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/92 backdrop-blur-md pb-safe"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/92 backdrop-blur-md pb-safe md:hidden"
       >
         <div className="mx-auto flex max-w-lg items-center justify-between px-2 pt-1.5">
-          {navItem(`/${suffix}`, "Home", Home, pathname === "/")}
-          {navItem(`/bills${suffix}`, "Bills", Receipt, pathname.startsWith("/bills"))}
+          {mobileNavItem(links[0])}
+          {mobileNavItem(links[1])}
 
           <div className="flex flex-1 justify-center">
             <button
               type="button"
               onClick={openAdd}
-              aria-label="Add expense, installment, or settlement"
-              className="flex size-12 items-center justify-center rounded-full bg-foreground text-background shadow-md transition-transform active:scale-95"
+              aria-label="New entry"
+              className="flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/25 transition-transform active:scale-95"
             >
               <Plus className="size-6" strokeWidth={2.25} />
             </button>
           </div>
 
-          {navItem(`/installments${suffix}`, "Installments", CalendarClock, pathname.startsWith("/installments"))}
-          {navItem("/settings", "Settings", Settings, pathname.startsWith("/settings"))}
+          {mobileNavItem(links[2])}
+          {mobileNavItem(links[3])}
         </div>
       </nav>
 

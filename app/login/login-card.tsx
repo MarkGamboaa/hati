@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion } from "motion/react";
+import { HatiLogo } from "@/components/hati-logo";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 
@@ -36,33 +37,27 @@ export function LoginCard() {
   const errorMessage =
     clientError ??
     (error === "not_invited"
-      ? "That Google account isn't invited to this household yet. Ask the household owner to add your email in Settings."
+      ? "This Google account isn't invited yet."
       : error === "oauth"
-        ? "Google sign-in didn't finish. Please try again."
+        ? "Sign-in didn't finish. Try again."
         : null);
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: "easeOut" }}
-      className="w-full max-w-sm space-y-8"
+      transition={{ duration: 0.24, ease: "easeOut" }}
+      className="w-full space-y-6"
     >
       <div className="space-y-3 text-center">
-        <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-foreground text-background shadow-sm">
-          <svg viewBox="0 0 32 32" className="size-7" fill="none" aria-hidden="true">
-            <rect x="4" y="6" width="10.5" height="20" rx="3" fill="currentColor" />
-            <rect x="17.5" y="6" width="10.5" height="20" rx="3" fill="currentColor" opacity="0.45" />
-          </svg>
-        </div>
+        <HatiLogo className="mx-auto size-16 rounded-2xl shadow-lg shadow-primary/20" />
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Hati</h1>
-        <p className="text-sm text-muted-foreground">Simple shared bills &amp; installments for home</p>
       </div>
 
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-xl border border-negative/25 bg-negative-subtle px-4 py-3 text-sm leading-relaxed text-negative"
+          className="rounded-xl border border-negative/25 bg-negative-subtle px-4 py-3 text-sm text-negative"
         >
           {errorMessage}
         </div>
@@ -73,33 +68,30 @@ export function LoginCard() {
         size="lg"
         onClick={signInWithGoogle}
         disabled={loading}
-        className="h-12 w-full rounded-xl text-base font-medium shadow-xs"
+        className="h-12 w-full rounded-xl bg-primary text-base font-medium text-primary-foreground shadow-md shadow-primary/20 hover:bg-primary/90"
       >
-        <svg className="size-5" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            fill="currentColor"
-            d="M21.35 11.1h-9.18v2.92h5.27c-.23 1.24-.92 2.29-1.96 2.99v2.48h3.17c1.86-1.71 2.93-4.23 2.93-7.21 0-.4-.04-.79-.23-1.18Z"
-          />
-          <path
-            fill="currentColor"
-            opacity="0.75"
-            d="M12.17 21.5c2.65 0 4.88-.88 6.5-2.38l-3.17-2.48c-.88.59-2 .94-3.33.94-2.56 0-4.73-1.73-5.51-4.05H3.39v2.55a9.83 9.83 0 0 0 8.78 5.42Z"
-          />
-          <path
-            fill="currentColor"
-            opacity="0.6"
-            d="M6.66 13.53a5.9 5.9 0 0 1 0-3.78V7.2H3.39a9.84 9.84 0 0 0 0 8.88l3.27-2.55Z"
-          />
-          <path
-            fill="currentColor"
-            opacity="0.85"
-            d="M12.17 5.7c1.44 0 2.74.5 3.76 1.47l2.82-2.82C17.04 2.77 14.82 1.8 12.17 1.8a9.83 9.83 0 0 0-8.78 5.4l3.27 2.55c.78-2.32 2.95-4.05 5.51-4.05Z"
-          />
-        </svg>
+        <span className="flex size-6 items-center justify-center rounded-full bg-white">
+          <svg className="size-3.5" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="#4285F4"
+              d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09Z"
+            />
+            <path
+              fill="#34A853"
+              d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23Z"
+            />
+            <path
+              fill="#FBBC05"
+              d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84Z"
+            />
+            <path
+              fill="#EA4335"
+              d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53Z"
+            />
+          </svg>
+        </span>
         <span>{loading ? "Opening Google…" : "Continue with Google"}</span>
       </Button>
-
-      <p className="text-center text-xs text-muted-foreground">Invite-only for household members.</p>
     </motion.div>
   );
 }

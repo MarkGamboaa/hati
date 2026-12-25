@@ -8,7 +8,7 @@ import { MonthSwitcher } from "@/components/month-switcher";
 import { SplitEditor } from "@/components/split-editor";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -158,10 +158,6 @@ function EditInstallmentForm({
         <SplitEditor members={members} totalCentavos={firstSlice} value={split} onChange={setSplit} />
       </div>
 
-      <p className="text-xs text-muted-foreground">
-        Updates all {plan.term_months} monthly slices while keeping your paid/unpaid progress intact.
-      </p>
-
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Saving…" : "Save changes"}
       </Button>
@@ -198,10 +194,6 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
 
   const memberMap = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
-  const spayAccount = useMemo(
-    () => accounts.find((a) => /spay/i.test(a.name)) ?? accounts.find((a) => a.due_day !== null) ?? null,
-    [accounts],
-  );
 
   const thisMonthTotal = useMemo(
     () => sumCentavos(optimisticSlices.filter((s) => s.cycle_month === cycle).map((s) => s.total_centavos)),
@@ -283,38 +275,34 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <header className="flex items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-foreground">Installments</h1>
-          <p className="text-xs text-muted-foreground">
-            {spayAccount?.due_day ? `${spayAccount.name} due on the ${ordinal(spayAccount.due_day)}` : "Monthly roll-offs"}
-          </p>
-        </div>
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">Installments</h1>
         <MonthSwitcher cycle={cycle} />
       </header>
 
-      {/* Summary bar */}
-      <section className="grid grid-cols-2 gap-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
+      {/* Unboxed summary bar */}
+      <section className="flex flex-wrap items-baseline gap-x-10 gap-y-3 border-b border-border pb-6">
         <div>
-          <p className="text-xs text-muted-foreground">Due in {formatCycle(cycle)}</p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">{formatPeso(thisMonthTotal)}</p>
+          <p className="text-xs font-medium text-muted-foreground">{formatCycle(cycle)}</p>
+          <p className="mt-1 text-3xl font-semibold tracking-[-0.03em] tabular-nums text-foreground md:text-4xl">
+            {formatPeso(thisMonthTotal)}
+          </p>
         </div>
-        <div className="border-l border-border pl-3">
-          <p className="text-xs text-muted-foreground">Total remaining</p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">{formatPeso(remainingTotal)}</p>
+        <div>
+          <p className="text-xs font-medium text-muted-foreground">Remaining</p>
+          <p className="mt-1 text-3xl font-semibold tracking-[-0.03em] tabular-nums text-muted-foreground md:text-4xl">
+            {formatPeso(remainingTotal)}
+          </p>
         </div>
       </section>
 
       {activePlans.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card/50 px-5 py-10 text-center">
-          <p className="text-sm font-medium text-foreground">No active installments</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Tap <span className="font-medium text-foreground">+</span> below to add an SPayLater or installment purchase.
-          </p>
+        <div className="rounded-xl border border-dashed border-border px-5 py-10 text-center text-xs text-muted-foreground">
+          No active installments
         </div>
       ) : (
-        <section className="space-y-3">
+        <section className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
           {activePlans.map(({ plan, slices: planSlices, paidCount, currentSlice, remaining, assigneeLabel }) => {
             const payer = memberMap.get(plan.paid_by_member_id)?.display_name ?? "Owner";
             const acct = plan.billing_account_id ? accountMap.get(plan.billing_account_id) : null;
@@ -501,7 +489,6 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
           <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
             <DrawerHeader className="px-0">
               <DrawerTitle>Edit installment</DrawerTitle>
-              <DrawerDescription>Update item name, price, billing account, or split.</DrawerDescription>
             </DrawerHeader>
             {editingPlan && (
               <EditInstallmentForm

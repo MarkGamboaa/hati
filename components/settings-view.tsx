@@ -1,22 +1,23 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { LogOut, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import Link from "next/link";
+import { ChevronRight, LogOut, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   deleteBillingAccount,
   deleteTemplate,
   inviteMember,
-  removeInvite,
   removeMember,
   renameHousehold,
-  renameMember,
   saveBillingAccount,
   saveTemplate,
 } from "@/app/actions";
+import { MemberAvatar } from "@/components/member-avatar";
 import { SplitEditor } from "@/components/split-editor";
+import { ThemeSegmented } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ordinal } from "@/lib/cycle";
@@ -33,13 +34,14 @@ type Props = {
   invites: AllowedEmail[];
 };
 
-export function SettingsView({ household, viewer, isOwner, members, accounts, templates, invites }: Props) {
+export function SettingsView({ household, viewer, isOwner, members, accounts, templates }: Props) {
   const [pending, startTransition] = useTransition();
 
   // Household name
   const [homeName, setHomeName] = useState(household.name);
 
-  // Invite form
+  // Invite drawer
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
   const [inviteRole, setInviteRole] = useState<"member" | "owner">("member");
@@ -67,10 +69,6 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
     setAcctDue(String(a.due_day ?? 27));
     setAcctOpen(true);
   };
-
-  // Member inline rename
-  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
-  const [memberNameDraft, setMemberNameDraft] = useState("");
 
   // Template drawer
   const [tplOpen, setTplOpen] = useState(false);
@@ -121,15 +119,8 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
       setInviteEmail("");
       setInviteName("");
       setInviteRole("member");
-      toast.success("Member invited");
-    });
-  };
-
-  const handleRemoveInvite = (email: string) => {
-    startTransition(async () => {
-      const res = await removeInvite(email);
-      if (!res.ok) toast.error(res.error);
-      else toast.success("Invite removed");
+      setInviteOpen(false);
+      toast.success("Member added");
     });
   };
 
@@ -138,17 +129,6 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
       const res = await removeMember(id);
       if (!res.ok) toast.error(res.error);
       else toast.success(`Removed ${name}`);
-    });
-  };
-
-  const handleRenameMember = (id: string) => {
-    startTransition(async () => {
-      const res = await renameMember(id, memberNameDraft);
-      if (!res.ok) toast.error(res.error);
-      else {
-        toast.success("Name updated");
-        setEditingMemberId(null);
-      }
     });
   };
 
@@ -216,187 +196,113 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-lg font-semibold tracking-tight text-foreground">Settings</h1>
-        <p className="text-xs text-muted-foreground">
-          Signed in as {viewer.email} ({viewer.role})
-        </p>
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">Settings</h1>
       </header>
+
+      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+        <div className="space-y-6">
+      {/* Your Profile link */}
+      <Link
+        href="/profile"
+        className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:bg-muted/30"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <MemberAvatar name={viewer.display_name} src={viewer.avatar_url} className="size-11 text-sm" />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-foreground">{viewer.display_name}</p>
+            <p className="truncate text-xs text-muted-foreground">{viewer.email}</p>
+          </div>
+        </div>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+      </Link>
 
       {/* Household */}
       {isOwner && (
-        <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
-          <h2 className="text-sm font-semibold text-foreground">Household</h2>
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+          <h2 className="text-xs font-medium text-muted-foreground">Household</h2>
           <form onSubmit={handleSaveHousehold} className="flex gap-2">
             <Input
               value={homeName}
               onChange={(e) => setHomeName(e.target.value)}
               placeholder="Household name"
-              className="h-11"
+              className="h-10"
             />
-            <Button type="submit" disabled={pending || homeName.trim() === household.name}>
+            <Button type="submit" size="sm" className="h-10" disabled={pending || homeName.trim() === household.name}>
               Save
             </Button>
           </form>
         </section>
       )}
 
-      {/* Members & Invited Emails */}
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
-        <h2 className="text-sm font-semibold text-foreground">Family members</h2>
-        <div className="divide-y divide-border">
-          {members.map((m) => {
-            const canRename = isOwner || m.id === viewer.id;
-            const isEditing = editingMemberId === m.id;
-            return (
-              <div key={m.id} className="flex items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
-                {isEditing ? (
-                  <div className="flex flex-1 items-center gap-2">
-                    <Input
-                      value={memberNameDraft}
-                      onChange={(e) => setMemberNameDraft(e.target.value)}
-                      className="h-10"
-                      autoFocus
-                    />
-                    <Button type="button" size="sm" disabled={pending} onClick={() => handleRenameMember(m.id)}>
-                      Save
-                    </Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setEditingMemberId(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium text-foreground">{m.display_name}</span>
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                          {m.role}
-                        </span>
-                        {!m.auth_user_id && (
-                          <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-[11px] text-warning">
-                            Pending
-                          </span>
-                        )}
-                      </div>
-                      <p className="truncate text-xs text-muted-foreground">{m.email}</p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {canRename && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Rename ${m.display_name}`}
-                          onClick={() => {
-                            setEditingMemberId(m.id);
-                            setMemberNameDraft(m.display_name);
-                          }}
-                        >
-                          <Pencil className="size-3.5" />
-                        </Button>
-                      )}
-                      {isOwner && m.id !== viewer.id && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled={pending}
-                          aria-label={`Remove ${m.display_name}`}
-                          onClick={() => handleRemoveMember(m.id, m.display_name)}
-                          className="text-muted-foreground hover:text-negative"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            );
-          })}
+      {/* Members */}
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-medium text-muted-foreground">Members</h2>
+          {isOwner && (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => setInviteOpen(true)}
+            >
+              <Plus className="size-3.5" />
+              <span>Add</span>
+            </Button>
+          )}
         </div>
-
-        {isOwner && (
-          <div className="space-y-3 border-t border-border pt-4">
-            <p className="text-xs font-medium text-muted-foreground">Invite a Google email</p>
-            <form onSubmit={handleInvite} className="space-y-2.5">
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  value={inviteName}
-                  onChange={(e) => setInviteName(e.target.value)}
-                  placeholder="Name (e.g. Sister)"
-                  className="h-11"
-                  required
-                />
-                <select
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as "member" | "owner")}
-                  className="h-11 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                >
-                  <option value="member">Member</option>
-                  <option value="owner">Owner</option>
-                </select>
-              </div>
-              <div className="flex gap-2">
-                <Input
-                  type="email"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="name@gmail.com"
-                  className="h-11"
-                  required
-                />
-                <Button type="submit" disabled={pending} className="shrink-0">
-                  <UserPlus className="size-4" />
-                  <span>Invite</span>
-                </Button>
-              </div>
-            </form>
-
-            {invites.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                <p className="text-xs text-muted-foreground">Allowed Google emails</p>
-                {invites.map((inv) => (
-                  <div key={inv.email} className="flex items-center justify-between gap-2 text-xs">
-                    <span className="truncate text-foreground">
-                      {inv.email} <span className="text-muted-foreground">({inv.role})</span>
+        <div className="divide-y divide-border">
+          {members.map((m) => (
+            <div key={m.id} className="flex items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
+              <div className="flex min-w-0 items-center gap-3">
+                <MemberAvatar name={m.display_name} src={m.avatar_url} className="size-8 text-[11px]" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium text-foreground">{m.display_name}</span>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                      {m.role}
                     </span>
-                    {inv.email !== viewer.email && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={pending}
-                        onClick={() => handleRemoveInvite(inv.email)}
-                        aria-label={`Remove ${inv.email}`}
-                        className="h-8 w-8 text-muted-foreground hover:text-negative"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
+                    {!m.auth_user_id && (
+                      <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-[10px] text-warning">
+                        Pending
+                      </span>
                     )}
                   </div>
-                ))}
+                  <p className="truncate text-xs text-muted-foreground">{m.email}</p>
+                </div>
               </div>
-            )}
-          </div>
-        )}
+              {isOwner && m.id !== viewer.id && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={pending}
+                  aria-label={`Remove ${m.display_name}`}
+                  onClick={() => handleRemoveMember(m.id, m.display_name)}
+                  className="shrink-0 text-muted-foreground hover:text-negative"
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
       </section>
 
-      {/* Billing Accounts & Cycles (everyone can add/edit their own SPayLater / credit cycle) */}
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
+        </div>
+
+        <div className="space-y-6">
+      {/* Billing Accounts & Cycles */}
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-foreground">Billing accounts &amp; cycles</h2>
-            <p className="text-xs text-muted-foreground">Each member&apos;s SPayLater or credit cut-off &amp; due day</p>
-          </div>
-          <Button type="button" variant="outline" size="sm" onClick={openNewAccount}>
+          <h2 className="text-xs font-medium text-muted-foreground">Billing cycles</h2>
+          <Button type="button" variant="outline" size="xs" onClick={openNewAccount}>
             <Plus className="size-3.5" />
             <span>Add</span>
           </Button>
         </div>
 
         {cycleAccounts.length === 0 ? (
-          <p className="py-2 text-xs text-muted-foreground">No billing cycles yet. Tap Add to set up your SPayLater.</p>
+          <p className="py-2 text-xs text-muted-foreground">None</p>
         ) : (
           <div className="divide-y divide-border">
             {cycleAccounts.map((a) => (
@@ -404,7 +310,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-foreground">{a.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    Cut-off on the {ordinal(a.cutoff_day ?? 5)}, due on the {ordinal(a.due_day ?? 27)}
+                    Cut-off {ordinal(a.cutoff_day ?? 5)} · Due {ordinal(a.due_day ?? 27)}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -437,21 +343,18 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
         )}
       </section>
 
-      {/* Recurring Bill Templates (any member can manage templates they participate in) */}
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
+      {/* Recurring Bill Templates */}
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-foreground">Recurring bill templates</h2>
-            <p className="text-xs text-muted-foreground">Meralco, DITO, water, subscriptions</p>
-          </div>
-          <Button type="button" variant="outline" size="sm" onClick={openNewTemplate}>
+          <h2 className="text-xs font-medium text-muted-foreground">Recurring bills</h2>
+          <Button type="button" variant="outline" size="xs" onClick={openNewTemplate}>
             <Plus className="size-3.5" />
             <span>Add</span>
           </Button>
         </div>
 
         {templates.length === 0 ? (
-          <p className="py-2 text-xs text-muted-foreground">No recurring templates yet.</p>
+          <p className="py-2 text-xs text-muted-foreground">None</p>
         ) : (
           <div className="divide-y divide-border">
             {templates.map((t) => (
@@ -491,6 +394,12 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
         )}
       </section>
 
+      {/* Appearance */}
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <h2 className="text-xs font-medium text-muted-foreground">Appearance</h2>
+        <ThemeSegmented />
+      </section>
+
       {/* Sign out */}
       <form action="/auth/signout" method="post">
         <Button type="submit" variant="outline" size="lg" className="w-full text-negative hover:text-negative">
@@ -498,14 +407,69 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
           <span>Sign out</span>
         </Button>
       </form>
+        </div>
+      </div>
+
+      {/* Add Member Drawer */}
+      <Drawer open={inviteOpen} onOpenChange={setInviteOpen}>
+        <DrawerContent>
+          <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
+            <DrawerHeader className="px-0">
+              <DrawerTitle>Add member</DrawerTitle>
+            </DrawerHeader>
+
+            <form onSubmit={handleInvite} className="space-y-4 pt-2">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="invite-name">Name</Label>
+                  <Input
+                    id="invite-name"
+                    value={inviteName}
+                    onChange={(e) => setInviteName(e.target.value)}
+                    placeholder="e.g. Mom"
+                    className="h-11"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="invite-role">Role</Label>
+                  <select
+                    id="invite-role"
+                    value={inviteRole}
+                    onChange={(e) => setInviteRole(e.target.value as "member" | "owner")}
+                    className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                  >
+                    <option value="member">Member</option>
+                    <option value="owner">Owner</option>
+                  </select>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="invite-email">Google email</Label>
+                <Input
+                  id="invite-email"
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="name@gmail.com"
+                  className="h-11"
+                  required
+                />
+              </div>
+              <Button type="submit" size="lg" className="w-full" disabled={pending}>
+                {pending ? "Adding…" : "Add member"}
+              </Button>
+            </form>
+          </div>
+        </DrawerContent>
+      </Drawer>
 
       {/* Billing Account Drawer */}
       <Drawer open={acctOpen} onOpenChange={setAcctOpen}>
         <DrawerContent>
           <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
             <DrawerHeader className="px-0">
-              <DrawerTitle>{acctId ? "Edit billing account" : "New billing account"}</DrawerTitle>
-              <DrawerDescription>Set a separate SPayLater or credit card cut-off and due day.</DrawerDescription>
+              <DrawerTitle>{acctId ? "Edit billing cycle" : "New billing cycle"}</DrawerTitle>
             </DrawerHeader>
 
             <form onSubmit={handleSaveBilling} className="space-y-4 pt-2">
@@ -562,7 +526,6 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
           <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
             <DrawerHeader className="px-0">
               <DrawerTitle>{tplId ? "Edit template" : "New recurring bill"}</DrawerTitle>
-              <DrawerDescription>Generates a monthly row you can fill in with one tap.</DrawerDescription>
             </DrawerHeader>
 
             <form onSubmit={handleSaveTemplate} className="space-y-4 pt-2">

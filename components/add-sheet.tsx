@@ -9,10 +9,10 @@ import { createExpense, createInstallment, recordSettlement } from "@/app/action
 import { MethodPicker } from "@/components/method-picker";
 import { SplitEditor } from "@/components/split-editor";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CYCLE_RE, firstCycleForPurchase, formatCycle, ordinal, todayISO } from "@/lib/cycle";
+import { CYCLE_RE, firstCycleForPurchase, ordinal, todayISO } from "@/lib/cycle";
 import { formatPeso, parsePeso, sliceInstallments } from "@/lib/money";
 import { type BillingAccount, type Member, type SplitRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -267,8 +267,7 @@ function AddSheetBody({
   return (
     <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
           <DrawerHeader className="px-0 pb-3">
-            <DrawerTitle>Add entry</DrawerTitle>
-            <DrawerDescription>For {formatCycle(cycle)} household ledger.</DrawerDescription>
+            <DrawerTitle>New</DrawerTitle>
           </DrawerHeader>
 
           <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
@@ -442,7 +441,7 @@ function AddSheetBody({
                       className={cn(
                         "h-11 rounded-xl border text-sm font-medium tabular-nums transition-colors",
                         instTerm === t
-                          ? "border-foreground bg-foreground text-background"
+                          ? "border-primary bg-primary text-primary-foreground"
                           : "border-border bg-card text-muted-foreground hover:text-foreground",
                       )}
                     >
@@ -561,7 +560,7 @@ function AddSheetBody({
                   className={cn(
                     "h-11 rounded-xl border text-sm font-medium transition-colors",
                     settleDirection === "paid"
-                      ? "border-foreground bg-foreground text-background"
+                      ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-card text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -577,7 +576,7 @@ function AddSheetBody({
                   className={cn(
                     "h-11 rounded-xl border text-sm font-medium transition-colors",
                     settleDirection === "received"
-                      ? "border-foreground bg-foreground text-background"
+                      ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-card text-muted-foreground hover:text-foreground",
                   )}
                 >

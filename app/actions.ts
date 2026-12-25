@@ -649,6 +649,34 @@ export async function renameMember(rawId: string, name: string): Promise<ActionR
   }
 }
 
+export async function updateProfile(raw: { display_name: string; avatar_url: string | null }): Promise<ActionResult> {
+  try {
+    const input = z
+      .object({
+        display_name: z.string().trim().min(1, "Add a name.").max(40),
+        avatar_url: z
+          .string()
+          .max(220_000, "Image is too large.")
+          .refine(
+            (v) => v.startsWith("https://") || /^data:image\/(jpeg|png|webp);base64,/.test(v),
+            "Unsupported image format.",
+          )
+          .nullable(),
+      })
+      .parse(raw);
+
+    const { supabase, member } = await context();
+    const { error } = await supabase
+      .from("members")
+      .update({ display_name: input.display_name, avatar_url: input.avatar_url })
+      .eq("id", member.id);
+    if (error) throw new Error(error.message);
+    return done();
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function renameHousehold(name: string): Promise<ActionResult> {
   try {
     const clean = z.string().trim().min(1, "Add a name.").max(40).parse(name);

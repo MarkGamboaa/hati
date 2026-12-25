@@ -7,8 +7,18 @@ import { deleteExpense, generateMonthBills, setExpenseAmount, setExpenseStatus, 
 import { MonthSwitcher } from "@/components/month-switcher";
 import { SplitEditor } from "@/components/split-editor";
 import { StatusBadge } from "@/components/status-badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatCycle, formatShortDate, todayISO } from "@/lib/cycle";
@@ -213,6 +223,7 @@ function EditBillForm({
 export function BillsView({ cycle, viewer, members, expenses, templates }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
   const [editingBill, setEditingBill] = useState<Expense | null>(null);
+  const [confirmDeleteBill, setConfirmDeleteBill] = useState<Expense | null>(null);
   const [generating, startGenerate] = useTransition();
   const [, startMutate] = useTransition();
 
@@ -275,13 +286,21 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
     });
   };
 
-  const handleDelete = (bill: Expense) => {
+  const executeDelete = (bill: Expense) => {
     startMutate(async () => {
       setOptimistic({ type: "delete", id: bill.id });
       const res = await deleteExpense(bill.id);
       if (!res.ok) toast.error(res.error);
       else toast.success(`Deleted ${bill.title}`);
     });
+  };
+
+  const handleDelete = (bill: Expense) => {
+    if (bill.status === "paid") {
+      setConfirmDeleteBill(bill);
+      return;
+    }
+    executeDelete(bill);
   };
 
   const tabs: { id: Filter; label: string }[] = [
@@ -294,58 +313,47 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
   return (
     <div className="space-y-5">
       <header className="flex items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-foreground">Bills</h1>
-          <p className="text-xs text-muted-foreground">Recurring &amp; shared expenses</p>
-        </div>
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">Bills</h1>
         <MonthSwitcher cycle={cycle} />
       </header>
 
       {missingTemplates.length > 0 && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
           <div className="min-w-0">
             <p className="text-sm font-medium text-foreground">
-              {missingTemplates.length} recurring bill{missingTemplates.length === 1 ? "" : "s"} ready
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
               {missingTemplates.map((t) => t.title).join(", ")}
             </p>
           </div>
-          <Button type="button" size="sm" onClick={handleGenerate} disabled={generating} className="shrink-0">
+          <Button type="button" size="sm" onClick={handleGenerate} disabled={generating} className="h-9 shrink-0 rounded-lg">
             <Sparkles className="size-3.5" />
-            <span>{generating ? "Creating…" : "Generate Month's Bills"}</span>
+            <span>{generating ? "Creating…" : "Generate"}</span>
           </Button>
         </div>
       )}
 
-      <div className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1">
+      <div className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1 md:inline-grid md:w-auto md:min-w-88">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setFilter(t.id)}
             className={cn(
-              "h-9 rounded-lg text-xs font-medium transition-colors",
+              "h-8 rounded-lg text-xs font-medium transition-colors",
               filter === t.id ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
             )}
           >
             {t.label}
-            {counts[t.id] > 0 && <span className="ml-1 opacity-60 tabular-nums">{counts[t.id]}</span>}
+            {counts[t.id] > 0 && <span className="ml-1 opacity-55 tabular-nums">{counts[t.id]}</span>}
           </button>
         ))}
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card/50 px-5 py-10 text-center">
-          <p className="text-sm font-medium text-foreground">No bills here for {formatCycle(cycle)}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {filter === "draft"
-              ? "All monthly bill amounts are filled in."
-              : "Tap + below to log a shared expense, or generate recurring bills."}
-          </p>
+        <div className="rounded-xl border border-dashed border-border px-5 py-10 text-center text-xs text-muted-foreground">
+          No bills for {formatCycle(cycle)}
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {filtered.map((bill) => {
             const payer = memberMap.get(bill.paid_by_member_id)?.display_name ?? "Member";
             const isOverdue = bill.status !== "draft" && bill.status !== "paid" && bill.due_date !== null && today > bill.due_date;
@@ -353,31 +361,44 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
               bill.status !== "draft" &&
               (bill.created_by_member_id === viewer.id || bill.paid_by_member_id === viewer.id);
             const canDelete = bill.created_by_member_id === viewer.id || bill.paid_by_member_id === viewer.id;
-            const splitSummary = bill.expense_splits
-              .map((s) => `${memberMap.get(s.member_id)?.display_name ?? "?"} ${formatPeso(s.owed_centavos)}`)
-              .join(" · ");
-
             return (
-              <div key={bill.id} className="rounded-2xl border border-border bg-card p-4 shadow-2xs">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-semibold text-foreground">{bill.title}</span>
-                      <StatusBadge status={isOverdue ? "overdue" : bill.status} />
-                    </div>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Paid by {payer}
+              <div key={bill.id} className="space-y-2.5 px-4 py-4 transition-colors hover:bg-muted/25">
+                {/* Top row: Title + status on left, total amount on right */}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-sm font-semibold text-foreground">{bill.title}</span>
+                    <StatusBadge status={isOverdue ? "overdue" : bill.status} />
+                  </div>
+                  <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">
+                    {bill.status === "draft" ? "—" : formatPeso(bill.total_centavos)}
+                  </span>
+                </div>
+
+                {/* Middle row: Payer + due date + neat non-wrapping split chips */}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                  <div className="min-w-0 space-y-1.5">
+                    <p className="text-xs text-muted-foreground">
+                      Paid by <span className="text-foreground/90">{payer}</span>
                       {bill.due_date ? ` · Due ${formatShortDate(bill.due_date)}` : ""}
                     </p>
-                    {splitSummary && <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">{splitSummary}</p>}
-                    {bill.notes && <p className="mt-1 text-xs text-muted-foreground italic">{bill.notes}</p>}
+                    {bill.expense_splits.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {bill.expense_splits.map((s) => (
+                          <span
+                            key={s.member_id}
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-muted/70 px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground"
+                          >
+                            <span className="text-foreground/85">{memberMap.get(s.member_id)?.display_name ?? "?"}</span>
+                            <span>{formatPeso(s.owed_centavos)}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {bill.notes && <p className="text-xs text-muted-foreground">{bill.notes}</p>}
                   </div>
 
-                  <div className="flex shrink-0 flex-col items-end gap-1.5">
-                    <span className="text-base font-semibold tabular-nums text-foreground">
-                      {bill.status === "draft" ? "Draft" : formatPeso(bill.total_centavos)}
-                    </span>
-                    <div className="flex items-center gap-1">
+                  {(canToggle || canDelete) && (
+                    <div className="flex shrink-0 items-center gap-1">
                       {canToggle && (
                         <>
                           <Button
@@ -385,10 +406,9 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                             variant={bill.status === "paid" ? "secondary" : "outline"}
                             size="xs"
                             onClick={() => togglePaid(bill)}
-                            className="h-8 px-2.5"
                           >
                             <Check className="size-3.5" />
-                            <span>{bill.status === "paid" ? "Paid" : "Mark paid"}</span>
+                            <span>{bill.status === "paid" ? "Unpay" : "Mark paid"}</span>
                           </Button>
                           <Button
                             type="button"
@@ -396,7 +416,7 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                             size="icon-sm"
                             onClick={() => setEditingBill(bill)}
                             aria-label={`Edit ${bill.title}`}
-                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                            className="size-8 text-muted-foreground hover:text-foreground"
                           >
                             <Pencil className="size-3.5" />
                           </Button>
@@ -409,13 +429,13 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                           size="icon-sm"
                           onClick={() => handleDelete(bill)}
                           aria-label={`Delete ${bill.title}`}
-                          className="h-8 w-8 text-muted-foreground hover:text-negative"
+                          className="size-8 text-muted-foreground hover:text-negative"
                         >
                           <Trash2 className="size-3.5" />
                         </Button>
                       )}
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 {bill.status === "draft" && <DraftAmountRow expense={bill} />}
@@ -430,7 +450,6 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
           <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
             <DrawerHeader className="px-0">
               <DrawerTitle>Edit bill</DrawerTitle>
-              <DrawerDescription>Update title, amount, payer, or split for {formatCycle(cycle)}.</DrawerDescription>
             </DrawerHeader>
             {editingBill && (
               <EditBillForm
@@ -444,6 +463,28 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
           </div>
         </DrawerContent>
       </Drawer>
+      <AlertDialog open={confirmDeleteBill !== null} onOpenChange={(open) => !open && setConfirmDeleteBill(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete paid bill?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDeleteBill?.title} is marked Paid. Deleting it won&apos;t remove recorded payments under Home.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmDeleteBill) executeDelete(confirmDeleteBill);
+                setConfirmDeleteBill(null);
+              }}
+              className="bg-destructive text-white hover:bg-destructive/90"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

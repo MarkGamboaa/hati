@@ -40,24 +40,24 @@
 
 :root {
   --radius: 0.75rem;
-  --background: #fafafa;
-  --foreground: #0f172a;
+  --background: #f7f8fa;
+  --foreground: #111318;
   --card: #ffffff;
-  --card-foreground: #0f172a;
+  --card-foreground: #111318;
   --popover: #ffffff;
-  --popover-foreground: #0f172a;
-  --primary: #0f172a;
-  --primary-foreground: #fafafa;
-  --secondary: #f1f5f9;
-  --secondary-foreground: #0f172a;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --accent: #f1f5f9;
-  --accent-foreground: #0f172a;
+  --popover-foreground: #111318;
+  --primary: #1d5fd6;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f9;
+  --secondary-foreground: #111318;
+  --muted: #eef0f5;
+  --muted-foreground: #647084;
+  --accent: #e8effc;
+  --accent-foreground: #1d5fd6;
   --destructive: #dc2626;
-  --border: #e2e8f0;
-  --input: #e2e8f0;
-  --ring: #0f172a;
+  --border: #e4e7ee;
+  --input: #dce0ea;
+  --ring: #2563eb;
   --positive: #059669;
   --positive-subtle: #ecfdf5;
   --negative: #dc2626;
@@ -66,33 +66,31 @@
   --warning-subtle: #fffbeb;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #09090b;
-    --foreground: #fafafa;
-    --card: #121215;
-    --card-foreground: #fafafa;
-    --popover: #18181b;
-    --popover-foreground: #fafafa;
-    --primary: #fafafa;
-    --primary-foreground: #09090b;
-    --secondary: #1e1e22;
-    --secondary-foreground: #fafafa;
-    --muted: #1e1e22;
-    --muted-foreground: #94a3b8;
-    --accent: #1e1e22;
-    --accent-foreground: #fafafa;
-    --destructive: #ef4444;
-    --border: #27272a;
-    --input: #27272a;
-    --ring: #d4d4d8;
-    --positive: #34d399;
-    --positive-subtle: #064e3b55;
-    --negative: #f87171;
-    --negative-subtle: #7f1d1d44;
-    --warning: #fbbf24;
-    --warning-subtle: #78350f44;
-  }
+.dark {
+  --background: #0d0e12;
+  --foreground: #f4f5f7;
+  --card: #14161c;
+  --card-foreground: #f4f5f7;
+  --popover: #191c24;
+  --popover-foreground: #f4f5f7;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #1b1f2a;
+  --secondary-foreground: #f4f5f7;
+  --muted: #1a1d26;
+  --muted-foreground: #8a92a4;
+  --accent: #1c2840;
+  --accent-foreground: #60a5fa;
+  --destructive: #ef4444;
+  --border: #232735;
+  --input: #282d3d;
+  --ring: #3b82f6;
+  --positive: #34d399;
+  --positive-subtle: #064e3b55;
+  --negative: #f87171;
+  --negative-subtle: #7f1d1d44;
+  --warning: #fbbf24;
+  --warning-subtle: #78350f44;
 }
 
 @layer base {

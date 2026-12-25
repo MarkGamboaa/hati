@@ -8,11 +8,10 @@ import { toast } from "sonner";
 import { recordSettlement } from "@/app/actions";
 import { MethodPicker } from "@/components/method-picker";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { centavosToInput, formatPeso, parsePeso, sumCentavos, type Centavos } from "@/lib/money";
-import { formatCycle } from "@/lib/cycle";
 import { type Expense, type Member, type SettlementMethod } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -165,8 +164,7 @@ export function SettleSheet({ open, onOpenChange, cycle, members, expenses, pres
       <DrawerContent>
         <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
           <DrawerHeader className="px-0">
-            <DrawerTitle>Record settlement</DrawerTitle>
-            <DrawerDescription>Log a full or partial payment for {formatCycle(cycle)}.</DrawerDescription>
+            <DrawerTitle>Settle</DrawerTitle>
           </DrawerHeader>
 
           <form onSubmit={onSubmit} className="space-y-4 pt-2">
@@ -196,7 +194,7 @@ export function SettleSheet({ open, onOpenChange, cycle, members, expenses, pres
                     className={cn(
                       "inline-flex h-10 items-center rounded-xl border px-3 text-xs font-medium transition-colors",
                       activeSelectedIds.length === 0
-                        ? "border-foreground bg-foreground text-background"
+                        ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-card text-muted-foreground hover:text-foreground",
                     )}
                   >
@@ -212,7 +210,7 @@ export function SettleSheet({ open, onOpenChange, cycle, members, expenses, pres
                         className={cn(
                           "inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
                           active
-                            ? "border-foreground bg-foreground text-background"
+                            ? "border-primary bg-primary text-primary-foreground"
                             : "border-border bg-card text-muted-foreground hover:text-foreground",
                         )}
                       >
