@@ -322,16 +322,25 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs text-muted-foreground">
-          <span>
-            {group === "all" ? "Total" : activeFilterLabel}{" "}
-            <strong className="font-semibold tabular-nums text-foreground">{money(totalSpend)}</strong>
-          </span>
-          <span>
-            {selectedAccount
-              ? `${selectedAccount.name}${selectedAccount.due_day ? ` · ${ordinal(selectedAccount.due_day)}` : ""}`
-              : "Installments"}{" "}
-            <strong className="font-semibold tabular-nums text-foreground">{money(spayTotal)}</strong>
-          </span>
+          {selectedAccount ? (
+            <span>
+              {selectedAccount.name}
+              {selectedAccount.due_day ? ` · Due ${ordinal(selectedAccount.due_day)}` : ""}{" "}
+              <strong className="font-semibold tabular-nums text-foreground">{money(totalSpend)}</strong>
+            </span>
+          ) : (
+            <>
+              <span>
+                {group === "all" ? "Total" : activeFilterLabel}{" "}
+                <strong className="font-semibold tabular-nums text-foreground">{money(totalSpend)}</strong>
+              </span>
+              {group === "all" && (
+                <span>
+                  Installments <strong className="font-semibold tabular-nums text-foreground">{money(spayTotal)}</strong>
+                </span>
+              )}
+            </>
+          )}
           {toPay > 0 && toCollect > 0 && (
             <span>
               Net{" "}
