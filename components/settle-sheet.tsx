@@ -12,7 +12,7 @@ import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { centavosToInput, formatPeso, parsePeso, sumCentavos, type Centavos } from "@/lib/money";
-import { type Expense, type Member, type SettlementMethod } from "@/lib/types";
+import { type BillingAccount, type Expense, type Member, type SettlementMethod } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const formSchema = z
@@ -45,6 +45,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   cycle: string;
   members: Member[];
+  accounts?: BillingAccount[];
   expenses: Expense[];
   preset: SettlePreset | null;
   onOptimisticSubmit?: (payload: {
@@ -57,7 +58,7 @@ type Props = {
   }) => void;
 };
 
-export function SettleSheet({ open, onOpenChange, cycle, members, expenses, preset, onOptimisticSubmit }: Props) {
+export function SettleSheet({ open, onOpenChange, cycle, members, accounts = [], expenses, preset, onOptimisticSubmit }: Props) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pending, startTransition] = useTransition();
   const form = useForm<FormValues>({
@@ -66,7 +67,7 @@ export function SettleSheet({ open, onOpenChange, cycle, members, expenses, pres
       from_member_id: preset?.fromMemberId ?? members[1]?.id ?? members[0]?.id ?? "",
       to_member_id: preset?.toMemberId ?? members[0]?.id ?? "",
       amount: preset && preset.amountCentavos > 0 ? centavosToInput(preset.amountCentavos) : "",
-      method: "GCash",
+      method: "MariBank",
       note: "",
     },
   });
@@ -77,7 +78,7 @@ export function SettleSheet({ open, onOpenChange, cycle, members, expenses, pres
       from_member_id: preset?.fromMemberId ?? members[1]?.id ?? members[0]?.id ?? "",
       to_member_id: preset?.toMemberId ?? members[0]?.id ?? "",
       amount: preset && preset.amountCentavos > 0 ? centavosToInput(preset.amountCentavos) : "",
-      method: "GCash",
+      method: "MariBank",
       note: "",
     });
   }, [open, preset, members, form]);
@@ -86,47 +87,97 @@ export function SettleSheet({ open, onOpenChange, cycle, members, expenses, pres
   const fromId = useWatch({ control: form.control, name: "from_member_id" });
   const toId = useWatch({ control: form.control, name: "to_member_id" });
 
-  // Unpaid expenses in this cycle where `toId` paid and `fromId` owes a share.
+  const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+
+  // All non-draft expenses in this cycle where `toId` paid and `fromId` owes a share.
   const payableItems = useMemo(() => {
     return expenses
-      .filter((e) => e.status !== "draft" && e.status !== "paid" && e.paid_by_member_id === toId)
+      .filter((e) => e.status !== "draft" && e.paid_by_member_id === toId)
       .map((e) => {
         const share = e.expense_splits.find((s) => s.member_id === fromId)?.owed_centavos ?? 0;
         const suffix =
           e.category === "installment" && e.installment_no && e.installment_total
             ? ` (${e.installment_no}/${e.installment_total})`
             : "";
-        return { id: e.id, title: `${e.title}${suffix}`, share };
+        const acct = e.category === "installment" && e.billing_account_id ? accountMap.get(e.billing_account_id) : null;
+        const groupKey = e.category === "installment" ? (acct ? `acct:${acct.id}` : "installment") : null;
+        const groupLabel = e.category === "installment" ? (acct ? acct.name : "Installments") : null;
+        return {
+          id: e.id,
+          title: `${e.title}${suffix}`,
+          share,
+          paid: e.status === "paid",
+          groupKey,
+          groupLabel,
+        };
       })
-      .filter((item) => item.share > 0);
-  }, [expenses, fromId, toId]);
+      .filter((item) => item.share > 0)
+      .sort((a, b) => Number(a.paid) - Number(b.paid));
+  }, [expenses, fromId, toId, accountMap]);
+
+  // Group shortcuts (e.g. "Mark's SPayLater ₱1,953.32") when a billing cycle has 2+ items.
+  const quickGroups = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; ids: string[]; total: Centavos }>();
+    for (const item of payableItems) {
+      if (!item.groupKey || !item.groupLabel) continue;
+      const g = map.get(item.groupKey) ?? { key: item.groupKey, label: item.groupLabel, ids: [], total: 0 };
+      g.ids.push(item.id);
+      g.total += item.share;
+      map.set(item.groupKey, g);
+    }
+    return [...map.values()].filter((g) => g.ids.length >= 2);
+  }, [payableItems]);
 
   const activeSelectedIds = useMemo(
     () => selectedIds.filter((id) => payableItems.some((item) => item.id === id)),
     [selectedIds, payableItems],
   );
 
-  const selectFullBalance = () => {
-    setSelectedIds([]);
-    if (preset && preset.fromMemberId === fromId && preset.toMemberId === toId && preset.amountCentavos > 0) {
-      form.setValue("amount", centavosToInput(preset.amountCentavos), { shouldValidate: true });
-    } else if (payableItems.length > 0) {
-      form.setValue("amount", centavosToInput(sumCentavos(payableItems.map((i) => i.share))), { shouldValidate: true });
-    }
-    form.setValue("note", "");
-  };
-
-  const toggleItem = (item: { id: string; title: string; share: Centavos }) => {
-    const exists = activeSelectedIds.includes(item.id);
-    const next = exists ? activeSelectedIds.filter((x) => x !== item.id) : [...activeSelectedIds, item.id];
+  const syncSelection = (next: string[]) => {
     setSelectedIds(next);
     if (next.length === 0) {
-      selectFullBalance();
+      if (preset && preset.fromMemberId === fromId && preset.toMemberId === toId && preset.amountCentavos > 0) {
+        form.setValue("amount", centavosToInput(preset.amountCentavos), { shouldValidate: true });
+      } else if (payableItems.length > 0) {
+        form.setValue("amount", centavosToInput(sumCentavos(payableItems.map((i) => i.share))), { shouldValidate: true });
+      }
+      form.setValue("note", "");
       return;
     }
+
     const picked = payableItems.filter((i) => next.includes(i.id));
     form.setValue("amount", centavosToInput(sumCentavos(picked.map((i) => i.share))), { shouldValidate: true });
-    form.setValue("note", picked.map((i) => i.title).join(", "));
+
+    // Build a concise note: collapse any fully-selected group to its group label.
+    const nextSet = new Set(next);
+    const coveredIds = new Set<string>();
+    const labels: string[] = [];
+    for (const g of quickGroups) {
+      if (g.ids.every((id) => nextSet.has(id))) {
+        labels.push(g.label);
+        for (const id of g.ids) coveredIds.add(id);
+      }
+    }
+    for (const item of picked) {
+      if (!coveredIds.has(item.id)) labels.push(item.title);
+    }
+    form.setValue("note", labels.join(", "));
+  };
+
+  const selectFullBalance = () => syncSelection([]);
+
+  const toggleGroup = (ids: string[]) => {
+    const allSelected = ids.every((id) => activeSelectedIds.includes(id));
+    const next = allSelected
+      ? activeSelectedIds.filter((id) => !ids.includes(id))
+      : [...new Set([...activeSelectedIds, ...ids])];
+    syncSelection(next);
+  };
+
+  const toggleItem = (item: { id: string }) => {
+    const exists = activeSelectedIds.includes(item.id);
+    const next = exists ? activeSelectedIds.filter((x) => x !== item.id) : [...activeSelectedIds, item.id];
+    syncSelection(next);
   };
 
   const onSubmit = form.handleSubmit((values) => {
@@ -200,6 +251,25 @@ export function SettleSheet({ open, onOpenChange, cycle, members, expenses, pres
                   >
                     Full balance
                   </button>
+                  {quickGroups.map((g) => {
+                    const active = g.ids.every((id) => activeSelectedIds.includes(id));
+                    return (
+                      <button
+                        key={g.key}
+                        type="button"
+                        onClick={() => toggleGroup(g.ids)}
+                        className={cn(
+                          "inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+                          active
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <span>{g.label}</span>
+                        <span className="tabular-nums opacity-75">{formatPeso(g.total)}</span>
+                      </button>
+                    );
+                  })}
                   {payableItems.map((item) => {
                     const active = activeSelectedIds.includes(item.id);
                     return (

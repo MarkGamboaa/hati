@@ -116,7 +116,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
   const accountDueRows = useMemo(() => {
     const totals = new Map<string, number>();
     for (const e of filteredExpenses) {
-      if (e.category !== "installment") continue;
+      if (e.category !== "installment" || e.status === "paid" || e.status === "draft") continue;
       const key = e.billing_account_id ?? "__none__";
       totals.set(key, (totals.get(key) ?? 0) + e.total_centavos);
     }
@@ -270,8 +270,8 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       }
 
       const meta =
-        e.category === "installment" && e.installment_no && e.installment_count
-          ? `${e.installment_no}/${e.installment_count}`
+        e.category === "installment" && e.installment_no && e.installment_total
+          ? `${e.installment_no}/${e.installment_total}`
           : e.due_date
             ? formatShortDate(e.due_date)
             : null;
@@ -293,8 +293,8 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       )
       .map((s) => ({
         id: s.id,
-        title: s.method,
-        meta: formatShortDate(s.paid_at),
+        title: s.note ? `${s.method} · ${s.note}` : s.method,
+        meta: s.settled_at ? formatShortDate(s.settled_at) : "",
         // Payment from them -> reduces what they owe you (negative), payment from you -> positive
         amount: s.from_member_id === memberId ? -s.amount_centavos : s.amount_centavos,
       }));
@@ -715,6 +715,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         onOpenChange={setSettleOpen}
         cycle={cycle}
         members={members}
+        accounts={accounts}
         expenses={optExpenses}
         preset={settlePreset}
         onOptimisticSubmit={handleOptimisticSettle}
