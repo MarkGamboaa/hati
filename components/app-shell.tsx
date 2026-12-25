@@ -7,6 +7,7 @@ import { CalendarClock, Home, Plus, Receipt, Settings } from "lucide-react";
 import { AddSheet, type AddSheetTab } from "@/components/add-sheet";
 import { HatiLogo } from "@/components/hati-logo";
 import { MemberAvatar } from "@/components/member-avatar";
+import { PullToRefresh } from "@/components/pull-to-refresh";
 import { ThemeQuickToggle } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import { currentCycle } from "@/lib/cycle";
@@ -56,6 +57,7 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
 
   return (
     <div className="min-h-dvh bg-background md:flex">
+      <PullToRefresh />
       {/* Desktop Sidebar (Mercury-inspired calm monochrome rail) */}
       <aside
         aria-label="Sidebar navigation"
