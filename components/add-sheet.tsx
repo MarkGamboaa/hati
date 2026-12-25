@@ -338,20 +338,25 @@ function AddSheetBody({
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="exp-category">Type</Label>
                   <select
                     id="exp-category"
-                    className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                    className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
                     {...expenseForm.register("category")}
                   >
                     <option value="one_off">One-off</option>
                     <option value="recurring">Monthly bill</option>
                   </select>
                 </div>
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="exp-due">Due date (optional)</Label>
-                  <Input id="exp-due" type="date" className="h-11" {...expenseForm.register("due_date")} />
+                  <Input
+                    id="exp-due"
+                    type="date"
+                    className="h-11 w-full min-w-0 appearance-none"
+                    {...expenseForm.register("due_date")}
+                  />
                 </div>
               </div>
 
@@ -451,19 +456,24 @@ function AddSheetBody({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
+              <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-3">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="inst-cycle">First billing cycle</Label>
-                  <Input id="inst-cycle" type="month" className="h-11 tabular-nums" {...installmentForm.register("first_cycle_month")} />
+                  <Input
+                    id="inst-cycle"
+                    type="month"
+                    className="h-11 w-full min-w-0 appearance-none tabular-nums"
+                    {...installmentForm.register("first_cycle_month")}
+                  />
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="inst-paid">Already paid (months)</Label>
+                <div className="min-w-0 space-y-1.5">
+                  <Label htmlFor="inst-paid">Already paid</Label>
                   <Input
                     id="inst-paid"
                     type="number"
                     min={0}
                     max={Math.max(0, instTerm - 1)}
-                    className="h-11 tabular-nums"
+                    className="h-11 w-full min-w-0 tabular-nums"
                     {...installmentForm.register("already_paid", {
                       setValueAs: (v) => (v === "" || v === null || v === undefined ? 0 : Number(v)),
                     })}
@@ -472,11 +482,11 @@ function AddSheetBody({
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="inst-payer">Paid by</Label>
                   <select
                     id="inst-payer"
-                    className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                    className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
                     {...installmentForm.register("paid_by_member_id")}
                   >
                     {members.map((m) => (
@@ -487,11 +497,11 @@ function AddSheetBody({
                   </select>
                 </div>
                 {accounts.length > 0 && (
-                  <div className="space-y-1.5">
+                  <div className="min-w-0 space-y-1.5">
                     <Label htmlFor="inst-account">Billing account</Label>
                     <select
                       id="inst-account"
-                      className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                      className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
                       {...installmentForm.register("billing_account_id", {
                         onChange: (e) => {
                           const acct = accounts.find((a) => a.id === e.target.value);

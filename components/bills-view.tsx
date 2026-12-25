@@ -185,21 +185,27 @@ function EditBillForm({
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5">
           <Label htmlFor="edit-bill-type">Type</Label>
           <select
             id="edit-bill-type"
             value={category}
             onChange={(e) => setCategory(e.target.value as "one_off" | "recurring")}
-            className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+            className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
           >
             <option value="one_off">One-off</option>
             <option value="recurring">Monthly bill</option>
           </select>
         </div>
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5">
           <Label htmlFor="edit-bill-due">Due date (optional)</Label>
-          <Input id="edit-bill-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-11" />
+          <Input
+            id="edit-bill-due"
+            type="date"
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+            className="h-11 w-full min-w-0 appearance-none"
+          />
         </div>
       </div>
 

@@ -2,12 +2,22 @@
 
 import * as React from "react"
 import { cn } from "cn"
+import { X } from "lucide-react"
 import { Drawer as DrawerPrimitive } from "vaul"
 
 function Drawer({
+  repositionInputs = false,
+  handleOnly = true,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Root>) {
-  return <DrawerPrimitive.Root data-slot="drawer" {...props} />
+  return (
+    <DrawerPrimitive.Root
+      data-slot="drawer"
+      repositionInputs={repositionInputs}
+      handleOnly={handleOnly}
+      {...props}
+    />
+  )
 }
 
 function DrawerTrigger({
@@ -64,8 +74,18 @@ function DrawerContent({
         )}
         {...props}
       >
-        <div className="mx-auto mt-3 hidden h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/30 group-data-[vaul-drawer-direction=bottom]/drawer-content:block" />
-        {children}
+        <div className="relative flex items-center justify-center pt-3 pb-1">
+          <DrawerPrimitive.Handle className="hidden h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/30 group-data-[vaul-drawer-direction=bottom]/drawer-content:block" />
+          <DrawerPrimitive.Close
+            aria-label="Close"
+            className="absolute top-2.5 right-3 inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <X className="size-4" />
+          </DrawerPrimitive.Close>
+        </div>
+        <div data-vaul-no-drag className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">
+          {children}
+        </div>
       </DrawerPrimitive.Content>
     </DrawerPortal>
   )
