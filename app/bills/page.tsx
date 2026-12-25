@@ -17,7 +17,7 @@ type Props = {
 async function BillsContent({ searchParams }: Props) {
   const sp = await searchParams;
   const cycle = resolveCycleParam(sp.m);
-  const data = await getCycleData(cycle);
+  const data = await getCycleData(cycle, { includeTemplates: true });
 
   return (
     <AppShell cycle={cycle} viewer={data.viewer} members={data.members} accounts={data.accounts}>

@@ -399,29 +399,32 @@ export async function updateInstallmentPlan(rawPlanId: string, raw: UpdateInstal
     if (sErr) throw new Error(sErr.message);
 
     const newAmounts = sliceInstallments(total, plan.term_months);
-    for (const s of (slices ?? []) as { id: string; installment_no: number | null; cycle_month: string }[]) {
-      const idx = Math.max(0, (s.installment_no ?? 1) - 1);
-      const sliceTotal = newAmounts[idx] ?? newAmounts[newAmounts.length - 1];
-      const sliceSplits = resolveSplits(sliceTotal, input.split, memberIds);
+    await Promise.all(
+      ((slices ?? []) as { id: string; installment_no: number | null; cycle_month: string }[]).map(async (s) => {
+        const idx = Math.max(0, (s.installment_no ?? 1) - 1);
+        const sliceTotal = newAmounts[idx] ?? newAmounts[newAmounts.length - 1];
+        const sliceSplits = resolveSplits(sliceTotal, input.split, memberIds);
 
-      const { error: uErr } = await supabase
-        .from("expenses")
-        .update({
-          title: input.title,
-          paid_by_member_id: input.paid_by_member_id,
-          billing_account_id: account?.id ?? null,
-          due_date: account?.due_day ? dateInCycle(s.cycle_month, account.due_day) : null,
-        })
-        .eq("id", s.id);
-      if (uErr) throw new Error(uErr.message);
-
-      const { error: aErr } = await supabase.rpc("update_expense_amount", {
-        p_expense_id: s.id,
-        p_total: sliceTotal,
-        p_splits: sliceSplits,
-      });
-      if (aErr) throw new Error(aErr.message);
-    }
+        const [{ error: uErr }, { error: aErr }] = await Promise.all([
+          supabase
+            .from("expenses")
+            .update({
+              title: input.title,
+              paid_by_member_id: input.paid_by_member_id,
+              billing_account_id: account?.id ?? null,
+              due_date: account?.due_day ? dateInCycle(s.cycle_month, account.due_day) : null,
+            })
+            .eq("id", s.id),
+          supabase.rpc("update_expense_amount", {
+            p_expense_id: s.id,
+            p_total: sliceTotal,
+            p_splits: sliceSplits,
+          }),
+        ]);
+        if (uErr) throw new Error(uErr.message);
+        if (aErr) throw new Error(aErr.message);
+      }),
+    );
 
     return done();
   } catch (e) {
@@ -472,14 +475,19 @@ export async function setInstallmentPaidCount(rawPlanId: string, rawPaidCount: n
     const toPaid = slices.filter((s: { installment_no: number | null }) => (s.installment_no ?? 0) <= paidCount).map((s: { id: string }) => s.id);
     const toUnpaid = slices.filter((s: { installment_no: number | null }) => (s.installment_no ?? 0) > paidCount).map((s: { id: string }) => s.id);
 
+    const updates: Promise<{ error: { message: string } | null }>[] = [];
     if (toPaid.length > 0) {
-      const { error } = await supabase.from("expenses").update({ status: "paid" }).in("id", toPaid);
-      if (error) throw new Error(error.message);
+      updates.push(
+        Promise.resolve(supabase.from("expenses").update({ status: "paid" }).in("id", toPaid)),
+      );
     }
     if (toUnpaid.length > 0) {
-      const { error } = await supabase.from("expenses").update({ status: "unpaid" }).in("id", toUnpaid);
-      if (error) throw new Error(error.message);
+      updates.push(
+        Promise.resolve(supabase.from("expenses").update({ status: "unpaid" }).in("id", toUnpaid)),
+      );
     }
+    const results = await Promise.all(updates);
+    for (const r of results) if (r.error) throw new Error(r.error.message);
     return done();
   } catch (e) {
     return fail(e);

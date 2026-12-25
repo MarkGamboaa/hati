@@ -45,6 +45,7 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
     <Link
       key={label}
       href={href}
+      prefetch={true}
       className={cn(
         "flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
         active ? "text-primary" : "text-muted-foreground hover:text-foreground",
@@ -83,6 +84,7 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
             <Link
               key={label}
               href={href}
+              prefetch={true}
               className={cn(
                 "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors",
                 active
