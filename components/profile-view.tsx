@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import { ArrowLeft, Camera, LogOut, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { updateProfile } from "@/app/actions";
 import { MemberAvatar } from "@/components/member-avatar";
+import { NavLink } from "@/components/nav-progress";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -74,9 +74,9 @@ export function ProfileView({ viewer }: { viewer: Member }) {
     <div className="mx-auto max-w-md space-y-6">
       <header className="flex items-center gap-3">
         <Button asChild variant="ghost" size="icon-sm" className="-ml-2">
-          <Link href="/settings" aria-label="Back to Settings">
+          <NavLink href="/settings" aria-label="Back to Settings">
             <ArrowLeft className="size-4" />
-          </Link>
+          </NavLink>
         </Button>
         <h1 className="text-xl font-semibold tracking-tight text-foreground">Profile</h1>
       </header>

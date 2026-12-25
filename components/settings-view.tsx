@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
+import { NavLink } from "@/components/nav-progress";
 import { ChevronRight, LogOut, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -236,7 +236,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
       <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
         <div className="space-y-6">
       {/* Your Profile link */}
-      <Link
+      <NavLink
         href="/profile"
         className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:bg-muted/30"
       >
@@ -248,7 +248,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
           </div>
         </div>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-      </Link>
+      </NavLink>
 
       {/* Household */}
       {isOwner && (

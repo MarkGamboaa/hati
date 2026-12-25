@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CalendarClock, Home, Plus, Receipt, Settings } from "lucide-react";
 import { AddSheet, type AddSheetTab } from "@/components/add-sheet";
 import { HatiLogo } from "@/components/hati-logo";
 import { MemberAvatar } from "@/components/member-avatar";
+import { useNavTransition } from "@/components/nav-progress";
+import { ContentSkeleton } from "@/components/page-skeleton";
 import { PullToRefresh } from "@/components/pull-to-refresh";
 import { ThemeQuickToggle } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
@@ -24,21 +26,29 @@ type Props = {
 
 export function AppShell({ cycle, viewer, members, accounts, children }: Props) {
   const pathname = usePathname();
+  const { activeTarget, isRouteChange, isMonthChange, navigate } = useNavTransition();
   const [addOpen, setAddOpen] = useState(false);
   const [defaultTab, setDefaultTab] = useState<AddSheetTab>("expense");
-  const activeCycle = cycle ?? currentCycle();
-  const suffix = cycle ? `?m=${cycle}` : "";
+  const activePathname = activeTarget?.pathname ?? pathname;
+  const activeCycle = activeTarget?.cycle ?? cycle ?? currentCycle();
+  const suffix = cycle || activeTarget?.cycle ? `?m=${activeCycle}` : "";
+
+  const go = (href: string) => (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    navigate(href);
+  };
 
   const openAdd = () => {
-    setDefaultTab(pathname.startsWith("/installments") ? "installment" : "expense");
+    setDefaultTab(activePathname.startsWith("/installments") ? "installment" : "expense");
     setAddOpen(true);
   };
 
   const links = [
-    { href: `/${suffix}`, label: "Home", Icon: Home, active: pathname === "/" },
-    { href: `/bills${suffix}`, label: "Bills", Icon: Receipt, active: pathname.startsWith("/bills") },
-    { href: `/installments${suffix}`, label: "Installments", Icon: CalendarClock, active: pathname.startsWith("/installments") },
-    { href: "/settings", label: "Settings", Icon: Settings, active: pathname.startsWith("/settings") },
+    { href: `/${suffix}`, label: "Home", Icon: Home, active: activePathname === "/" },
+    { href: `/bills${suffix}`, label: "Bills", Icon: Receipt, active: activePathname.startsWith("/bills") },
+    { href: `/installments${suffix}`, label: "Installments", Icon: CalendarClock, active: activePathname.startsWith("/installments") },
+    { href: "/settings", label: "Settings", Icon: Settings, active: activePathname.startsWith("/settings") },
   ];
 
   const mobileNavItem = ({ href, label, Icon, active }: (typeof links)[number]) => (
@@ -46,6 +56,7 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
       key={label}
       href={href}
       prefetch={true}
+      onClick={go(href)}
       className={cn(
         "flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
         active ? "text-primary" : "text-muted-foreground hover:text-foreground",
@@ -85,6 +96,7 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
               key={label}
               href={href}
               prefetch={true}
+              onClick={go(href)}
               className={cn(
                 "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors",
                 active
@@ -100,7 +112,12 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
 
         <Link
           href="/profile"
-          className="flex items-center gap-2.5 border-t border-border px-4 py-3.5 transition-colors hover:bg-muted/50"
+          prefetch={true}
+          onClick={go("/profile")}
+          className={cn(
+            "flex items-center gap-2.5 border-t border-border px-4 py-3.5 transition-colors hover:bg-muted/50",
+            activePathname.startsWith("/profile") && "bg-primary/10",
+          )}
         >
           <MemberAvatar name={viewer.display_name} src={viewer.avatar_url} className="size-8 text-[11px]" />
           <div className="min-w-0">
@@ -112,8 +129,13 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
 
       {/* Main Content */}
       <div className="min-w-0 flex-1 md:pl-56">
-        <main className="mx-auto w-full max-w-lg px-4 pt-5 pb-nav md:max-w-5xl md:px-10 md:pt-9 md:pb-14">
-          {children}
+        <main
+          className={cn(
+            "mx-auto w-full max-w-lg px-4 pt-5 pb-nav transition-opacity duration-150 md:max-w-5xl md:px-10 md:pt-9 md:pb-14",
+            isMonthChange && "pointer-events-none opacity-60",
+          )}
+        >
+          {isRouteChange ? <ContentSkeleton /> : children}
         </main>
       </div>
 

@@ -1,12 +1,12 @@
 "use client";
 
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import Link from "next/link";
-import { ArrowRight, Check, Copy, CreditCard, Eye, EyeOff, Trash2 } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Copy, CreditCard, Eye, EyeOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { deleteSettlement, recordSettlement } from "@/app/actions";
 import { MemberAvatar } from "@/components/member-avatar";
 import { MonthSwitcher } from "@/components/month-switcher";
+import { NavLink } from "@/components/nav-progress";
 import { SettleSheet, type SettlePreset } from "@/components/settle-sheet";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
   const [masked, setMasked] = useState(false);
   const [settlePreset, setSettlePreset] = useState<SettlePreset | null>(null);
   const [settleOpen, setSettleOpen] = useState(false);
+  const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
@@ -226,6 +227,81 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
 
   const otherMembers = members.filter((m) => m.id !== viewer.id);
 
+  const breakdownFor = (memberId: string) => {
+    type Item = {
+      id: string;
+      title: string;
+      meta: string | null;
+      amount: number; // positive = they owe you, negative = you owe them
+      paid: boolean;
+    };
+    const groups = new Map<string, { label: string; items: Item[]; subtotal: number }>();
+    const addItem = (key: string, label: string, item: Item) => {
+      const existing = groups.get(key) ?? { label, items: [], subtotal: 0 };
+      existing.items.push(item);
+      existing.subtotal += item.amount;
+      groups.set(key, existing);
+    };
+
+    for (const e of filteredExpenses) {
+      if (e.status === "draft") continue;
+      let signed = 0;
+      if (e.paid_by_member_id === viewer.id) {
+        const s = e.expense_splits.find((sp) => sp.member_id === memberId);
+        if (s && s.owed_centavos > 0) signed = s.owed_centavos;
+      } else if (e.paid_by_member_id === memberId) {
+        const s = e.expense_splits.find((sp) => sp.member_id === viewer.id);
+        if (s && s.owed_centavos > 0) signed = -s.owed_centavos;
+      }
+      if (signed === 0) continue;
+
+      let key: string;
+      let label: string;
+      if (e.category === "installment") {
+        const acct = e.billing_account_id ? accountMap.get(e.billing_account_id) : null;
+        key = acct ? `acct:${acct.id}` : "installment";
+        label = acct ? acct.name : "Installments";
+      } else if (e.category === "recurring") {
+        key = "recurring";
+        label = "Bills";
+      } else {
+        key = "one_off";
+        label = "One-Off";
+      }
+
+      const meta =
+        e.category === "installment" && e.installment_no && e.installment_count
+          ? `${e.installment_no}/${e.installment_count}`
+          : e.due_date
+            ? formatShortDate(e.due_date)
+            : null;
+
+      addItem(key, label, {
+        id: e.id,
+        title: e.title,
+        meta,
+        amount: signed,
+        paid: e.status === "paid",
+      });
+    }
+
+    const payments = activeSettlements
+      .filter(
+        (s) =>
+          (s.from_member_id === memberId && s.to_member_id === viewer.id) ||
+          (s.from_member_id === viewer.id && s.to_member_id === memberId),
+      )
+      .map((s) => ({
+        id: s.id,
+        title: s.method,
+        meta: formatShortDate(s.paid_at),
+        // Payment from them -> reduces what they owe you (negative), payment from you -> positive
+        amount: s.from_member_id === memberId ? -s.amount_centavos : s.amount_centavos,
+      }));
+
+    return { groups: [...groups.values()], payments };
+  };
+
   return (
     <div className="space-y-6">
       <header className="flex items-center justify-between gap-3">
@@ -360,7 +436,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
           {otherMembers.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border px-5 py-8 text-center">
               <Button asChild variant="outline" size="sm">
-                <Link href="/settings">Invite members</Link>
+                <NavLink href="/settings">Invite members</NavLink>
               </Button>
             </div>
           ) : (
@@ -384,57 +460,138 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                     .map((e) => e.due_date!)
                     .sort()[0] ?? null;
                 const status = pair ? pairStatus(pair, pairDueISO, today) : null;
+                const expanded = expandedMemberId === m.id;
+                const detail = expanded ? breakdownFor(m.id) : null;
 
                 return (
-                  <div key={m.id} className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30">
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <MemberAvatar name={m.display_name} src={m.avatar_url} />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-medium text-foreground">{m.display_name}</span>
-                          {status && <StatusBadge status={status} />}
+                  <div key={m.id}>
+                    <div className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedMemberId(expanded ? null : m.id)}
+                        aria-expanded={expanded}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <MemberAvatar name={m.display_name} src={m.avatar_url} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-medium text-foreground">{m.display_name}</span>
+                            {status && <StatusBadge status={status} />}
+                            <ChevronDown
+                              className={cn(
+                                "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                                expanded && "rotate-180",
+                              )}
+                            />
+                          </div>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {owesViewer && pair ? (
+                              <>
+                                Owes you <span className="font-medium tabular-nums text-positive">{money(pair.amount)}</span>
+                              </>
+                            ) : viewerOwes && pair ? (
+                              <>
+                                You owe <span className="font-medium tabular-nums text-negative">{money(pair.amount)}</span>
+                              </>
+                            ) : pair && pair.settled > 0 ? (
+                              <>Settled {money(pair.settled)}</>
+                            ) : (
+                              "Settled"
+                            )}
+                          </p>
                         </div>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          {owesViewer && pair ? (
-                            <>
-                              Owes you <span className="font-medium tabular-nums text-positive">{money(pair.amount)}</span>
-                            </>
-                          ) : viewerOwes && pair ? (
-                            <>
-                              You owe <span className="font-medium tabular-nums text-negative">{money(pair.amount)}</span>
-                            </>
-                          ) : pair && pair.settled > 0 ? (
-                            <>Settled {money(pair.settled)}</>
-                          ) : (
-                            "Settled"
-                          )}
-                        </p>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => copySummary(m)}
+                          aria-label={`Copy ${m.display_name}'s breakdown`}
+                          className="text-muted-foreground hover:text-foreground"
+                        >
+                          {copiedId === m.id ? <Check className="size-4 text-positive" /> : <Copy className="size-4" />}
+                        </Button>
+                        {pair && pair.amount > 0 && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-9 rounded-lg px-3 text-xs"
+                            onClick={() => openSettle(pair.from, pair.to, pair.amount)}
+                          >
+                            Settle
+                          </Button>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => copySummary(m)}
-                        aria-label={`Copy ${m.display_name}'s breakdown`}
-                        className="text-muted-foreground hover:text-foreground"
-                      >
-                        {copiedId === m.id ? <Check className="size-4 text-positive" /> : <Copy className="size-4" />}
-                      </Button>
-                      {pair && pair.amount > 0 && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-9 rounded-lg px-3 text-xs"
-                          onClick={() => openSettle(pair.from, pair.to, pair.amount)}
-                        >
-                          Settle
-                        </Button>
-                      )}
-                    </div>
+                    {expanded && detail && (
+                      <div className="border-t border-border/60 bg-muted/20 px-4 py-3 text-xs">
+                        {detail.groups.length === 0 && detail.payments.length === 0 ? (
+                          <p className="text-muted-foreground">No items in this month.</p>
+                        ) : (
+                          <div className="space-y-3">
+                            {detail.groups.map((g) => (
+                              <div key={g.label} className="space-y-1.5">
+                                <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
+                                  <span>{g.label}</span>
+                                  <span className="tabular-nums text-foreground/80">
+                                    {masked ? "₱••••" : `${g.subtotal < 0 ? "-" : ""}${formatPeso(Math.abs(g.subtotal))}`}
+                                  </span>
+                                </div>
+                                <div className="space-y-1">
+                                  {g.items.map((item) => (
+                                    <div key={item.id} className="flex items-center justify-between gap-3 py-0.5">
+                                      <div className="flex min-w-0 items-center gap-1.5">
+                                        <span className="truncate text-foreground">{item.title}</span>
+                                        {item.meta && (
+                                          <span className="shrink-0 text-[11px] text-muted-foreground">{item.meta}</span>
+                                        )}
+                                        {item.paid && (
+                                          <span className="shrink-0 rounded-full bg-positive-soft px-1.5 py-0.5 text-[10px] font-medium text-positive">
+                                            Paid
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span
+                                        className={cn(
+                                          "shrink-0 font-medium tabular-nums",
+                                          item.amount > 0 ? "text-positive" : "text-negative",
+                                        )}
+                                      >
+                                        {masked
+                                          ? "₱••••"
+                                          : `${item.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(item.amount))}`}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+
+                            {detail.payments.length > 0 && (
+                              <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+                                <div className="text-[11px] font-medium text-muted-foreground">Payments</div>
+                                <div className="space-y-1">
+                                  {detail.payments.map((p) => (
+                                    <div key={p.id} className="flex items-center justify-between gap-3 py-0.5">
+                                      <span className="truncate text-muted-foreground">
+                                        {p.title} · {p.meta}
+                                      </span>
+                                      <span className="shrink-0 font-medium tabular-nums text-muted-foreground">
+                                        {masked ? "₱••••" : `${p.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(p.amount))}`}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -447,14 +604,14 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-medium text-muted-foreground">Due</h2>
-              <Link href={`/bills?m=${cycle}`} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+              <NavLink href={`/bills?m=${cycle}`} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
                 Bills <ArrowRight className="size-3" />
-              </Link>
+              </NavLink>
             </div>
 
             <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
               {accountDueRows.map((row) => (
-                <Link
+                <NavLink
                   key={row.key}
                   href={`/installments?m=${cycle}`}
                   className="flex min-h-13 items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/30"
@@ -471,14 +628,14 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                     </div>
                   </div>
                   <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">{money(row.total)}</span>
-                </Link>
+                </NavLink>
               ))}
 
               {unpaidBills.slice(0, 5).map((bill) => {
                 const payer = memberMap.get(bill.paid_by_member_id)?.display_name ?? "Member";
                 const isOverdue = bill.status !== "draft" && bill.due_date !== null && today > bill.due_date;
                 return (
-                  <Link
+                  <NavLink
                     key={bill.id}
                     href={`/bills?m=${cycle}`}
                     className="flex min-h-13 items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/30"
@@ -496,7 +653,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                     <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">
                       {bill.status === "draft" ? "—" : money(bill.total_centavos)}
                     </span>
-                  </Link>
+                  </NavLink>
                 );
               })}
 
