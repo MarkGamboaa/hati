@@ -12,7 +12,7 @@ import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
-import { compareCycles, formatCycle, ordinal, todayISO } from "@/lib/cycle";
+import { compareCycles, dateInCycle, formatCycle, formatShortDate, ordinal, todayISO } from "@/lib/cycle";
 import { centavosToInput, formatPeso, parsePeso, sliceInstallments, sumCentavos } from "@/lib/money";
 import type { BillingAccount, Expense, InstallmentPlan, Member, SplitRule } from "@/lib/types";
 
@@ -312,51 +312,59 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
         </div>
       ) : (
         <section className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
-          {activePlans.map(({ plan, slices: planSlices, paidCount, currentSlice, remaining, assigneeLabel }) => {
-            const payer = memberMap.get(plan.paid_by_member_id)?.display_name ?? "Owner";
+          {activePlans.map(({ plan, slices: planSlices, paidCount, currentSlice, remaining }) => {
             const acct = plan.billing_account_id ? accountMap.get(plan.billing_account_id) : null;
             const pct = Math.round((paidCount / plan.term_months) * 100);
             const displaySlice = currentSlice ?? planSlices[planSlices.length - 1];
             const sliceAmount = amountForViewer(displaySlice);
             const isShared = displaySlice.expense_splits.length > 1;
             const isPayer = plan.paid_by_member_id === viewer.id;
+            const nextUnpaid = planSlices.find((s) => s.status !== "paid") ?? currentSlice ?? planSlices[planSlices.length - 1];
+            const nextDueISO = acct?.due_day
+              ? dateInCycle(nextUnpaid.cycle_month, acct.due_day)
+              : nextUnpaid.due_date ?? null;
+            const currentDueISO =
+              currentSlice && acct?.due_day
+                ? dateInCycle(currentSlice.cycle_month, acct.due_day)
+                : currentSlice?.due_date ?? null;
+            const formatPaddedDate = (iso: string) => {
+              const label = formatShortDate(iso);
+              const [mon, day] = label.split(" ");
+              return `${mon} ${day.padStart(2, "0")}`;
+            };
+            const dueLabel = nextDueISO ? `Due ${formatPaddedDate(nextDueISO)}` : null;
             const sliceOverdue =
               currentSlice !== null &&
               currentSlice.status !== "paid" &&
-              currentSlice.due_date !== null &&
-              today > currentSlice.due_date;
+              currentDueISO !== null &&
+              today > currentDueISO;
             const canManage =
               plan.paid_by_member_id === viewer.id || planSlices[0]?.created_by_member_id === viewer.id;
             const canToggle = currentSlice !== null && canManage;
             const canDelete = canManage;
             const isExpanded = expandedId === plan.id;
 
-            return (
-              <div key={plan.id} className="rounded-2xl border border-border bg-card p-4 shadow-2xs">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="truncate text-sm font-semibold text-foreground">{plan.title}</h2>
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                        {assigneeLabel}
-                      </span>
-                      {currentSlice && <StatusBadge status={sliceOverdue ? "overdue" : currentSlice.status} />}
-                    </div>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {acct ? `${acct.name} · ` : ""}
-                      Paid by {payer} · Starts {formatCycle(plan.first_cycle_month)}
-                    </p>
-                  </div>
+            const metaParts = [acct?.name, dueLabel].filter(Boolean);
 
-                  <div className="shrink-0 text-right">
-                    <p className="text-base font-semibold tabular-nums text-foreground">{formatPeso(sliceAmount)}</p>
-                    <p className="text-[11px] text-muted-foreground tabular-nums">
-                      {!isPayer && isShared ? `your share · ${formatPeso(displaySlice.total_centavos)} total` : "per month"}
-                    </p>
+            return (
+              <div key={plan.id} className="rounded-xl border border-border bg-card p-4">
+                {/* Row 1: Title + status on left, clean monthly amount on right */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <h2 className="truncate text-sm font-semibold text-foreground">{plan.title}</h2>
+                    {currentSlice && <StatusBadge status={sliceOverdue ? "overdue" : currentSlice.status} />}
+                  </div>
+                  <div className="shrink-0 text-right leading-none">
+                    <span className="text-base font-semibold tabular-nums text-foreground">{formatPeso(sliceAmount)}</span>
+                    <span className="ml-0.5 text-[11px] text-muted-foreground">/mo</span>
                   </div>
                 </div>
 
-                {isShared && (
+                {/* Row 2: Bound account + due date */}
+                <p className="mt-1 text-xs text-muted-foreground">{metaParts.join(" · ")}</p>
+
+                {/* Row 3: Split breakdown chips (only when shared, or single assignee for payer) */}
+                {(isShared || (isPayer && displaySlice.expense_splits.length === 1 && displaySlice.expense_splits[0].member_id !== viewer.id)) && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
                     {displaySlice.expense_splits.map((sp) => (
                       <span
@@ -370,6 +378,7 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                   </div>
                 )}
 
+                {/* Row 4: Progress */}
                 <div className="mt-3.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-1.5">
@@ -404,7 +413,8 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                   <Progress value={pct} className="h-1.5" />
                 </div>
 
-                <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-border pt-3">
+                {/* Row 5: Quiet schedule toggle & payer actions */}
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2.5">
                   <button
                     type="button"
                     onClick={() => setExpandedId(isExpanded ? null : plan.id)}
@@ -412,8 +422,8 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                   >
                     <span>
                       {currentSlice
-                        ? `Slice ${currentSlice.installment_no}/${currentSlice.installment_total} in ${formatCycle(cycle)}`
-                        : `Not billed in ${formatCycle(cycle)}`}
+                        ? `${formatCycle(cycle)} (${currentSlice.installment_no}/${currentSlice.installment_total})`
+                        : "Schedule"}
                     </span>
                     <ChevronDown className={`size-3.5 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
                   </button>
@@ -459,13 +469,17 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
 
                 {isExpanded && (
                   <div className="mt-3 divide-y divide-border rounded-xl border border-border bg-muted/30">
-                    {planSlices.map((s) => (
+                    {planSlices.map((s) => {
+                      const sliceDue = acct?.due_day ? dateInCycle(s.cycle_month, acct.due_day) : s.due_date;
+                      return (
                       <div key={s.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
                         <div className="flex items-center gap-2">
                           <span className="font-medium tabular-nums text-muted-foreground">
                             {s.installment_no}/{s.installment_total}
                           </span>
-                          <span className="text-foreground">{formatCycle(s.cycle_month)}</span>
+                          <span className="text-foreground">
+                            {sliceDue ? formatShortDate(sliceDue) : formatCycle(s.cycle_month)}
+                          </span>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="font-medium tabular-nums text-foreground">{formatPeso(amountForViewer(s))}</span>
@@ -484,7 +498,8 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                           )}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

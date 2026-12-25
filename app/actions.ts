@@ -716,6 +716,26 @@ export async function saveBillingAccount(raw: {
       ? await supabase.from("billing_accounts").update(row).eq("id", input.id).eq("household_id", member.household_id)
       : await supabase.from("billing_accounts").insert(row);
     if (error) throw new Error(error.code === "23505" ? "An account with that name already exists." : error.message);
+
+    // Sync due_date on existing installment slices linked to this billing account.
+    if (input.id) {
+      const { data: linked } = await supabase
+        .from("expenses")
+        .select("id, cycle_month")
+        .eq("billing_account_id", input.id)
+        .eq("category", "installment");
+      if (linked?.length) {
+        await Promise.all(
+          (linked as { id: string; cycle_month: string }[]).map((e) =>
+            supabase
+              .from("expenses")
+              .update({ due_date: dateInCycle(e.cycle_month, input.due_day) })
+              .eq("id", e.id),
+          ),
+        );
+      }
+    }
+
     return done();
   } catch (e) {
     return fail(e);
