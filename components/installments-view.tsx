@@ -40,7 +40,11 @@ function EditInstallmentForm({
   const [principal, setPrincipal] = useState(centavosToInput(plan.principal_centavos));
   const [fee, setFee] = useState(plan.fee_centavos > 0 ? centavosToInput(plan.fee_centavos) : "");
   const [payerId, setPayerId] = useState(plan.paid_by_member_id);
-  const [accountId, setAccountId] = useState(plan.billing_account_id ?? "");
+  const [accountId, setAccountId] = useState(
+    plan.billing_account_id && accounts.some((a) => a.id === plan.billing_account_id)
+      ? plan.billing_account_id
+      : (accounts[0]?.id ?? ""),
+  );
   const [split, setSplit] = useState<SplitRule>(plan.split_json);
   const [pending, startTransition] = useTransition();
 
