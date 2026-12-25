@@ -195,9 +195,18 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
   const memberMap = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
 
+  // Payer sees the full SPayLater bill they owe; split participants see their own share.
+  const amountForViewer = useMemo(
+    () => (s: Expense) =>
+      s.paid_by_member_id === viewer.id
+        ? s.total_centavos
+        : (s.expense_splits.find((sp) => sp.member_id === viewer.id)?.owed_centavos ?? 0),
+    [viewer.id],
+  );
+
   const thisMonthTotal = useMemo(
-    () => sumCentavos(optimisticSlices.filter((s) => s.cycle_month === cycle).map((s) => s.total_centavos)),
-    [optimisticSlices, cycle],
+    () => sumCentavos(optimisticSlices.filter((s) => s.cycle_month === cycle).map(amountForViewer)),
+    [optimisticSlices, cycle, amountForViewer],
   );
 
   const remainingTotal = useMemo(
@@ -205,9 +214,9 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
       sumCentavos(
         optimisticSlices
           .filter((s) => s.status !== "paid" && compareCycles(s.cycle_month, cycle) >= 0)
-          .map((s) => s.total_centavos),
+          .map(amountForViewer),
       ),
-    [optimisticSlices, cycle],
+    [optimisticSlices, cycle, amountForViewer],
   );
 
   const planCards = useMemo(() => {
@@ -225,8 +234,8 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
         if (planSlices.length === 0) return null;
         const paidCount = planSlices.filter((s) => s.status === "paid").length;
         const currentSlice = planSlices.find((s) => s.cycle_month === cycle) ?? null;
-        const remaining = sumCentavos(planSlices.filter((s) => s.status !== "paid").map((s) => s.total_centavos));
-        const total = plan.principal_centavos + plan.fee_centavos;
+        const remaining = sumCentavos(planSlices.filter((s) => s.status !== "paid").map(amountForViewer));
+        const total = sumCentavos(planSlices.map(amountForViewer));
         const assigneeLabels = (currentSlice ?? planSlices[0]).expense_splits.map(
           (sp) => memberMap.get(sp.member_id)?.display_name ?? "Member",
         );
@@ -242,7 +251,7 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [plans, optimisticSlices, cycle, memberMap]);
+  }, [plans, optimisticSlices, cycle, memberMap, amountForViewer]);
 
   const activePlans = planCards.filter((p) => !p.completed);
   const completedPlans = planCards.filter((p) => p.completed);
@@ -307,7 +316,10 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
             const payer = memberMap.get(plan.paid_by_member_id)?.display_name ?? "Owner";
             const acct = plan.billing_account_id ? accountMap.get(plan.billing_account_id) : null;
             const pct = Math.round((paidCount / plan.term_months) * 100);
-            const sliceAmount = (currentSlice ?? planSlices[planSlices.length - 1]).total_centavos;
+            const displaySlice = currentSlice ?? planSlices[planSlices.length - 1];
+            const sliceAmount = amountForViewer(displaySlice);
+            const isShared = displaySlice.expense_splits.length > 1;
+            const isPayer = plan.paid_by_member_id === viewer.id;
             const sliceOverdue =
               currentSlice !== null &&
               currentSlice.status !== "paid" &&
@@ -338,9 +350,25 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
 
                   <div className="shrink-0 text-right">
                     <p className="text-base font-semibold tabular-nums text-foreground">{formatPeso(sliceAmount)}</p>
-                    <p className="text-[11px] text-muted-foreground tabular-nums">per month</p>
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      {!isPayer && isShared ? `your share · ${formatPeso(displaySlice.total_centavos)} total` : "per month"}
+                    </p>
                   </div>
                 </div>
+
+                {isShared && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {displaySlice.expense_splits.map((sp) => (
+                      <span
+                        key={sp.member_id}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-muted/70 px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground"
+                      >
+                        <span className="text-foreground/85">{memberMap.get(sp.member_id)?.display_name ?? "?"}</span>
+                        <span>{formatPeso(sp.owed_centavos)}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 <div className="mt-3.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-xs">
@@ -440,7 +468,7 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                           <span className="text-foreground">{formatCycle(s.cycle_month)}</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="font-medium tabular-nums text-foreground">{formatPeso(s.total_centavos)}</span>
+                          <span className="font-medium tabular-nums text-foreground">{formatPeso(amountForViewer(s))}</span>
                           {canManage ? (
                             <Button
                               type="button"
