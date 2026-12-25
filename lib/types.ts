@@ -3,8 +3,8 @@ import type { Centavos } from "./money";
 export type Role = "owner" | "member";
 export type ExpenseCategory = "recurring" | "installment" | "one_off";
 export type ExpenseStatus = "draft" | "unpaid" | "partial" | "paid";
-export type SettlementMethod = "GCash" | "Maya" | "Bank Transfer" | "Cash";
-export const SETTLEMENT_METHODS: SettlementMethod[] = ["GCash", "Maya", "Bank Transfer", "Cash"];
+export type SettlementMethod = "GCash" | "Maya" | "MariBank" | "Bank Transfer" | "Cash";
+export const SETTLEMENT_METHODS: SettlementMethod[] = ["GCash", "Maya", "MariBank", "Bank Transfer", "Cash"];
 
 export type SplitMode = "equal" | "exact" | "percent" | "full";
 

@@ -422,8 +422,26 @@ create or replace function public.keepalive()
 returns timestamptz language sql stable security invoker set search_path = ''
 as $$ select now() $$;
 
-grant execute on function public.insert_expenses(jsonb) to authenticated;
-grant execute on function public.update_expense_amount(uuid, bigint, jsonb) to authenticated;
+grant usage on schema public to anon, authenticated;
+grant select, update on public.households to authenticated;
+grant select, insert, update, delete on
+  public.allowed_emails,
+  public.members,
+  public.billing_accounts,
+  public.recurring_templates,
+  public.installment_plans,
+  public.expenses,
+  public.expense_splits,
+  public.settlements
+  to authenticated;
+grant execute on function
+  public.current_member_id(),
+  public.is_household_member(uuid),
+  public.is_household_owner(uuid),
+  public.member_in_household(uuid, uuid),
+  public.insert_expenses(jsonb),
+  public.update_expense_amount(uuid, bigint, jsonb)
+  to authenticated;
 grant execute on function public.keepalive() to anon, authenticated;
 revoke execute on function public.enforce_allowed_email() from public, anon, authenticated;
 revoke execute on function public.link_member_on_signup() from public, anon, authenticated;

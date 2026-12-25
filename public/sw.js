@@ -1,5 +1,5 @@
 // Hati minimal service worker — network-first for navigation, never precaches authenticated HTML.
-const CACHE_NAME = "hati-static-v1";
+const CACHE_NAME = "hati-static-v2";
 const PRECACHE_URLS = ["/offline.html", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -32,8 +32,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static Next.js hashed assets & icons: cache-first.
-  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
+  // Static Next.js hashed assets & icons: cache-first (skip on localhost dev).
+  if (
+    url.hostname !== "localhost" &&
+    url.hostname !== "127.0.0.1" &&
+    (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/"))
+  ) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>

@@ -5,6 +5,7 @@ import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { getViewer } from "@/lib/data";
 import { addMonths, dateInCycle, todayISO } from "@/lib/cycle";
+import { computeLedger } from "@/lib/netting";
 import { sliceInstallments } from "@/lib/money";
 import { resolveSplits, SplitError } from "@/lib/split";
 import type { BillingAccount, Expense, Member, RecurringTemplate, SplitRule } from "@/lib/types";
@@ -18,10 +19,12 @@ import {
   inviteInput,
   settlementInput,
   templateInput,
+  updateInstallmentInput,
   type ExpenseInput,
   type InstallmentInput,
   type SettlementInput,
   type TemplateInput,
+  type UpdateInstallmentInput,
 } from "@/lib/validation";
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
@@ -166,7 +169,7 @@ export async function createInstallment(raw: InstallmentInput): Promise<ActionRe
           installment_group_id: plan.id,
           installment_no: i + 1,
           installment_total: input.term_months,
-          status: "unpaid",
+          status: i < input.already_paid ? "paid" : "unpaid",
         },
         splits: resolveSplits(amount, input.split, memberIds),
       };
@@ -181,6 +184,13 @@ export async function createInstallment(raw: InstallmentInput): Promise<ActionRe
   } catch (e) {
     return fail(e);
   }
+}
+
+function templateIncludesMember(t: RecurringTemplate, memberId: string): boolean {
+  if (t.default_payer_id === memberId) return true;
+  const shares = t.default_splits_json?.shares ?? [];
+  if (shares.length === 0) return true;
+  return shares.some((s) => s.member_id === memberId);
 }
 
 export async function generateMonthBills(rawCycle: string): Promise<ActionResult<{ created: number }>> {
@@ -202,7 +212,7 @@ export async function generateMonthBills(rawCycle: string): Promise<ActionResult
     if (eErr) throw new Error(eErr.message);
 
     const have = new Set((existing ?? []).map((r: { template_id: string }) => r.template_id));
-    const missing = (templates ?? []).filter((t) => !have.has(t.id));
+    const missing = (templates ?? []).filter((t) => templateIncludesMember(t, member.id) && !have.has(t.id));
     if (missing.length === 0) return done({ created: 0 });
 
     const items = missing.map((t) => {
@@ -298,6 +308,127 @@ export async function setExpenseStatus(rawId: string, status: "paid" | "unpaid")
   }
 }
 
+export async function updateExpense(rawId: string, raw: ExpenseInput): Promise<ActionResult> {
+  try {
+    const id = idInput.parse(rawId);
+    const input = expenseInput.parse(raw);
+    const { supabase, memberIds } = await context();
+    assertMember(memberIds, input.paid_by_member_id, ...input.split.shares.map((s) => s.member_id));
+    const splits = resolveSplits(input.total_centavos, input.split, memberIds);
+
+    const { data, error: metaErr } = await supabase
+      .from("expenses")
+      .update({
+        title: input.title,
+        paid_by_member_id: input.paid_by_member_id,
+        category: input.category,
+        due_date: input.due_date ?? null,
+        notes: input.notes || null,
+      })
+      .eq("id", id)
+      .neq("category", "installment")
+      .select("id");
+    if (metaErr) throw new Error(metaErr.message);
+    if (!data?.length) throw new Error("You can only edit bills you added or paid.");
+
+    const { error } = await supabase.rpc("update_expense_amount", {
+      p_expense_id: id,
+      p_total: input.total_centavos,
+      p_splits: splits,
+    });
+    if (error) throw new Error(error.message);
+    return done();
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function updateInstallmentPlan(rawPlanId: string, raw: UpdateInstallmentInput): Promise<ActionResult> {
+  try {
+    const planId = idInput.parse(rawPlanId);
+    const input = updateInstallmentInput.parse(raw);
+    const { supabase, member, memberIds } = await context();
+    assertMember(memberIds, input.paid_by_member_id, ...input.split.shares.map((s) => s.member_id));
+
+    const { data: plan, error: pErr } = await supabase
+      .from("installment_plans")
+      .select("*")
+      .eq("id", planId)
+      .eq("household_id", member.household_id)
+      .maybeSingle<{ id: string; term_months: number; first_cycle_month: string; paid_by_member_id: string; created_by_member_id: string | null }>();
+    if (pErr) throw new Error(pErr.message);
+    if (!plan) throw new Error("Installment plan not found.");
+    if (plan.paid_by_member_id !== member.id && plan.created_by_member_id !== member.id) {
+      throw new Error("Only the payer or creator can edit this plan.");
+    }
+
+    const total = input.principal_centavos + input.fee_centavos;
+    if (!Number.isSafeInteger(total)) throw new Error("That amount is too large.");
+    resolveSplits(total, input.split, memberIds);
+
+    let account: BillingAccount | null = null;
+    if (input.billing_account_id) {
+      const { data } = await supabase
+        .from("billing_accounts")
+        .select("*")
+        .eq("id", input.billing_account_id)
+        .eq("household_id", member.household_id)
+        .maybeSingle<BillingAccount>();
+      if (!data) throw new Error("That billing account no longer exists.");
+      account = data;
+    }
+
+    const { error: upPlanErr } = await supabase
+      .from("installment_plans")
+      .update({
+        title: input.title,
+        principal_centavos: input.principal_centavos,
+        fee_centavos: input.fee_centavos,
+        paid_by_member_id: input.paid_by_member_id,
+        billing_account_id: account?.id ?? null,
+        split_json: input.split,
+      })
+      .eq("id", planId);
+    if (upPlanErr) throw new Error(upPlanErr.message);
+
+    const { data: slices, error: sErr } = await supabase
+      .from("expenses")
+      .select("id, installment_no, cycle_month")
+      .eq("installment_group_id", planId)
+      .order("installment_no");
+    if (sErr) throw new Error(sErr.message);
+
+    const newAmounts = sliceInstallments(total, plan.term_months);
+    for (const s of (slices ?? []) as { id: string; installment_no: number | null; cycle_month: string }[]) {
+      const idx = Math.max(0, (s.installment_no ?? 1) - 1);
+      const sliceTotal = newAmounts[idx] ?? newAmounts[newAmounts.length - 1];
+      const sliceSplits = resolveSplits(sliceTotal, input.split, memberIds);
+
+      const { error: uErr } = await supabase
+        .from("expenses")
+        .update({
+          title: input.title,
+          paid_by_member_id: input.paid_by_member_id,
+          billing_account_id: account?.id ?? null,
+          due_date: account?.due_day ? dateInCycle(s.cycle_month, account.due_day) : null,
+        })
+        .eq("id", s.id);
+      if (uErr) throw new Error(uErr.message);
+
+      const { error: aErr } = await supabase.rpc("update_expense_amount", {
+        p_expense_id: s.id,
+        p_total: sliceTotal,
+        p_splits: sliceSplits,
+      });
+      if (aErr) throw new Error(aErr.message);
+    }
+
+    return done();
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function deleteExpense(rawId: string): Promise<ActionResult> {
   try {
     const id = idInput.parse(rawId);
@@ -324,6 +455,37 @@ export async function deleteInstallmentPlan(rawId: string): Promise<ActionResult
   }
 }
 
+/** Mark the first `paidCount` slices of an installment plan as paid and the rest as unpaid. */
+export async function setInstallmentPaidCount(rawPlanId: string, rawPaidCount: number): Promise<ActionResult> {
+  try {
+    const planId = idInput.parse(rawPlanId);
+    const paidCount = z.number().int().min(0).max(12).parse(rawPaidCount);
+    const { supabase } = await context();
+
+    const { data: slices, error: fetchErr } = await supabase
+      .from("expenses")
+      .select("id, installment_no")
+      .eq("installment_group_id", planId);
+    if (fetchErr) throw new Error(fetchErr.message);
+    if (!slices?.length) throw new Error("Installment plan not found.");
+
+    const toPaid = slices.filter((s: { installment_no: number | null }) => (s.installment_no ?? 0) <= paidCount).map((s: { id: string }) => s.id);
+    const toUnpaid = slices.filter((s: { installment_no: number | null }) => (s.installment_no ?? 0) > paidCount).map((s: { id: string }) => s.id);
+
+    if (toPaid.length > 0) {
+      const { error } = await supabase.from("expenses").update({ status: "paid" }).in("id", toPaid);
+      if (error) throw new Error(error.message);
+    }
+    if (toUnpaid.length > 0) {
+      const { error } = await supabase.from("expenses").update({ status: "unpaid" }).in("id", toUnpaid);
+      if (error) throw new Error(error.message);
+    }
+    return done();
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Settlements
 // ---------------------------------------------------------------------------
@@ -333,7 +495,7 @@ export async function recordSettlement(raw: SettlementInput): Promise<ActionResu
     const input = settlementInput.parse(raw);
     const { supabase, member, memberIds } = await context();
     assertMember(memberIds, input.from_member_id, input.to_member_id);
-    if (member.role !== "owner" && ![input.from_member_id, input.to_member_id].includes(member.id)) {
+    if (![input.from_member_id, input.to_member_id].includes(member.id)) {
       throw new Error("You can only log payments you sent or received.");
     }
     const { error } = await supabase.from("settlements").insert({
@@ -347,6 +509,50 @@ export async function recordSettlement(raw: SettlementInput): Promise<ActionResu
       created_by_member_id: member.id,
     });
     if (error) throw new Error(error.message);
+
+    // If this settlement brings the pair to zero, automatically mark fully-settled bills in this cycle as paid.
+    const [{ data: cycleExpenses }, { data: cycleSettlements }] = await Promise.all([
+      supabase
+        .from("expenses")
+        .select("id, paid_by_member_id, status, expense_splits(member_id, owed_centavos)")
+        .eq("household_id", member.household_id)
+        .eq("cycle_month", input.cycle_month)
+        .overrideTypes<Pick<Expense, "id" | "paid_by_member_id" | "status" | "expense_splits">[], { merge: false }>(),
+      supabase
+        .from("settlements")
+        .select("from_member_id, to_member_id, amount_centavos")
+        .eq("household_id", member.household_id)
+        .eq("cycle_month", input.cycle_month),
+    ]);
+
+    if (cycleExpenses && cycleSettlements) {
+      const ledger = computeLedger(cycleExpenses, cycleSettlements, memberIds);
+      const involved = new Set([input.from_member_id, input.to_member_id]);
+      const selectedIds = new Set(input.expense_ids ?? []);
+      const toMarkPaid = cycleExpenses
+        .filter((e) => {
+          if (e.status === "draft" || e.status === "paid") return false;
+          if (!involved.has(e.paid_by_member_id)) return false;
+          const otherDebtors = e.expense_splits
+            .filter((s) => s.member_id !== e.paid_by_member_id && s.owed_centavos > 0)
+            .map((s) => s.member_id);
+          if (otherDebtors.length === 0) return false;
+          // If the user explicitly picked specific bills (e.g. "Meralco only") and this payer-debtor covers it, mark paid.
+          if (selectedIds.has(e.id) && otherDebtors.length === 1 && otherDebtors[0] === input.from_member_id) {
+            return true;
+          }
+          // Otherwise, mark paid once every other person in the split has no remaining debt to the payer.
+          return otherDebtors.every(
+            (debtorId) => !ledger.debts.some((d) => d.from === debtorId && d.to === e.paid_by_member_id && d.amount > 0),
+          );
+        })
+        .map((e) => e.id);
+
+      if (toMarkPaid.length > 0) {
+        await supabase.rpc("mark_expenses_settled", { p_ids: toMarkPaid });
+      }
+    }
+
     return done();
   } catch (e) {
     return fail(e);
@@ -389,6 +595,40 @@ export async function removeInvite(email: string): Promise<ActionResult> {
     if (clean === member.email) throw new Error("You can't remove your own access.");
     const { error } = await supabase.from("allowed_emails").delete().eq("email", clean).eq("household_id", member.household_id);
     if (error) throw new Error(error.message);
+    // Also remove an unused pending member profile if they never signed in or had bills.
+    await supabase
+      .from("members")
+      .delete()
+      .eq("household_id", member.household_id)
+      .eq("email", clean)
+      .is("auth_user_id", null);
+    return done();
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function removeMember(rawId: string): Promise<ActionResult> {
+  try {
+    const id = idInput.parse(rawId);
+    const { supabase, member } = await requireOwner();
+    if (id === member.id) throw new Error("You can't remove yourself.");
+    const { data: target } = await supabase
+      .from("members")
+      .select("id, email")
+      .eq("id", id)
+      .eq("household_id", member.household_id)
+      .maybeSingle<{ id: string; email: string }>();
+    if (!target) throw new Error("Member not found.");
+
+    const { error } = await supabase.from("members").delete().eq("id", id).eq("household_id", member.household_id);
+    if (error) {
+      if (error.code === "23503") {
+        throw new Error("Can't remove a member who still has bills, installments, or settlements.");
+      }
+      throw new Error(error.message);
+    }
+    await supabase.from("allowed_emails").delete().eq("email", target.email).eq("household_id", member.household_id);
     return done();
   } catch (e) {
     return fail(e);
@@ -421,14 +661,39 @@ export async function renameHousehold(name: string): Promise<ActionResult> {
   }
 }
 
-export async function updateBillingAccount(raw: { id: string; cutoff_day: number; due_day: number }): Promise<ActionResult> {
+export async function saveBillingAccount(raw: {
+  id?: string;
+  name: string;
+  cutoff_day: number;
+  due_day: number;
+}): Promise<ActionResult> {
   try {
     const input = billingAccountInput.parse(raw);
-    const { supabase, member } = await requireOwner();
+    const { supabase, member } = await context();
+    const row = {
+      household_id: member.household_id,
+      name: input.name,
+      cutoff_day: input.cutoff_day,
+      due_day: input.due_day,
+    };
+    const { error } = input.id
+      ? await supabase.from("billing_accounts").update(row).eq("id", input.id).eq("household_id", member.household_id)
+      : await supabase.from("billing_accounts").insert(row);
+    if (error) throw new Error(error.code === "23505" ? "An account with that name already exists." : error.message);
+    return done();
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteBillingAccount(rawId: string): Promise<ActionResult> {
+  try {
+    const id = idInput.parse(rawId);
+    const { supabase, member } = await context();
     const { error } = await supabase
       .from("billing_accounts")
-      .update({ cutoff_day: input.cutoff_day, due_day: input.due_day })
-      .eq("id", input.id)
+      .delete()
+      .eq("id", id)
       .eq("household_id", member.household_id);
     if (error) throw new Error(error.message);
     return done();
@@ -440,12 +705,20 @@ export async function updateBillingAccount(raw: { id: string; cutoff_day: number
 export async function saveTemplate(raw: TemplateInput): Promise<ActionResult> {
   try {
     const input = templateInput.parse(raw);
-    const { supabase, member, memberIds } = await requireOwner();
+    const { supabase, member, memberIds } = await context();
     assertMember(memberIds, input.default_payer_id, ...input.split.shares.map((s) => s.member_id));
     // Validate the rule against a sample amount (exact splits need the real total).
     if (input.split.mode !== "exact") resolveSplits(10000, input.split, memberIds);
     else if (input.default_amount_centavos) resolveSplits(input.default_amount_centavos, input.split, memberIds);
     else throw new Error("Exact splits need a default amount.");
+
+    const isParticipant =
+      input.default_payer_id === member.id ||
+      input.split.shares.length === 0 ||
+      input.split.shares.some((s) => s.member_id === member.id);
+    if (!isParticipant) {
+      throw new Error("Include yourself as payer or in the split to manage this template.");
+    }
 
     const row = {
       household_id: member.household_id,
@@ -469,7 +742,7 @@ export async function saveTemplate(raw: TemplateInput): Promise<ActionResult> {
 export async function deleteTemplate(rawId: string): Promise<ActionResult> {
   try {
     const id = idInput.parse(rawId);
-    const { supabase, member } = await requireOwner();
+    const { supabase, member } = await context();
     const { error } = await supabase.from("recurring_templates").delete().eq("id", id).eq("household_id", member.household_id);
     if (error) throw new Error(error.message);
     return done();

@@ -99,3 +99,27 @@ export function formatSummaryText(viewer: Member, ctx: Ctx): string {
 
   return `${header}\n${blocks.join("\n\n")}`;
 }
+
+/** Plain-text overview of every pairwise transfer in the household for a family group chat. */
+export function formatHouseholdSummaryText(householdName: string, ctx: Ctx): string {
+  const memberMap = new Map(ctx.members.map((m) => [m.id, m]));
+  const sectionsByMember = ctx.members
+    .map((m) => ({
+      member: m,
+      owes: buildBreakdown(m.id, ctx).filter((s) => s.net > 0),
+    }))
+    .filter((x) => x.owes.length > 0);
+
+  const header = `${formatCycle(ctx.cycle)} Summary — ${householdName}`;
+  if (sectionsByMember.length === 0) return `${header}\nEveryone is settled for this month.`;
+
+  const lines = sectionsByMember.flatMap(({ member, owes }) =>
+    owes.map((s) => {
+      const otherName = memberMap.get(s.other.id)?.display_name ?? s.other.display_name;
+      const due = s.dueNote ? ` (${s.dueNote})` : "";
+      return `• ${member.display_name} → ${otherName}: ${formatPeso(s.net)}${due}`;
+    }),
+  );
+
+  return `${header}\n${lines.join("\n")}`;
+}

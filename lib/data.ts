@@ -22,7 +22,11 @@ export const getViewer = cache(async () => {
   const userId = data?.claims?.sub;
   if (!userId) redirect("/login");
 
-  const { data: member } = await supabase.from("members").select("*").eq("auth_user_id", userId).maybeSingle<Member>();
+  const { data: member, error } = await supabase.from("members").select("*").eq("auth_user_id", userId).maybeSingle<Member>();
+  if (error) {
+    console.error("[Hati] Failed to load member for user", userId, error);
+    throw new Error(`Could not load your profile: ${error.message}`);
+  }
   if (!member) redirect("/no-access");
 
   return { supabase, member, userId };

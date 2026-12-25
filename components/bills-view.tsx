@@ -1,16 +1,19 @@
 "use client";
 
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { Check, Sparkles, Trash2 } from "lucide-react";
+import { Check, Pencil, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { deleteExpense, generateMonthBills, setExpenseAmount, setExpenseStatus } from "@/app/actions";
+import { deleteExpense, generateMonthBills, setExpenseAmount, setExpenseStatus, updateExpense } from "@/app/actions";
 import { MonthSwitcher } from "@/components/month-switcher";
+import { SplitEditor } from "@/components/split-editor";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { formatCycle, formatShortDate, todayISO } from "@/lib/cycle";
-import { formatPeso, parsePeso } from "@/lib/money";
-import type { Expense, Member, RecurringTemplate } from "@/lib/types";
+import { centavosToInput, formatPeso, parsePeso } from "@/lib/money";
+import type { Expense, Member, RecurringTemplate, SplitRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Filter = "all" | "recurring" | "one_off" | "draft";
@@ -62,10 +65,156 @@ function DraftAmountRow({ expense }: { expense: Expense }) {
   );
 }
 
+function inferSplitRule(expense: Expense): SplitRule {
+  const splits = expense.expense_splits.filter((s) => s.owed_centavos > 0);
+  if (splits.length === 1 && splits[0].owed_centavos === expense.total_centavos) {
+    return { mode: "full", shares: [{ member_id: splits[0].member_id }] };
+  }
+  if (splits.length > 0) {
+    const min = Math.min(...splits.map((s) => s.owed_centavos));
+    const max = Math.max(...splits.map((s) => s.owed_centavos));
+    if (max - min <= 1) {
+      return { mode: "equal", shares: splits.map((s) => ({ member_id: s.member_id })) };
+    }
+    return { mode: "exact", shares: splits.map((s) => ({ member_id: s.member_id, value: s.owed_centavos })) };
+  }
+  return { mode: "equal", shares: [] };
+}
+
+function EditBillForm({
+  bill,
+  cycle,
+  members,
+  onClose,
+}: {
+  bill: Expense;
+  cycle: string;
+  members: Member[];
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState(bill.title);
+  const [amount, setAmount] = useState(centavosToInput(bill.total_centavos));
+  const [payerId, setPayerId] = useState(bill.paid_by_member_id);
+  const [category, setCategory] = useState<"one_off" | "recurring">(bill.category === "recurring" ? "recurring" : "one_off");
+  const [dueDate, setDueDate] = useState(bill.due_date ?? "");
+  const [notes, setNotes] = useState(bill.notes ?? "");
+  const [split, setSplit] = useState<SplitRule>(() => inferSplitRule(bill));
+  const [pending, startTransition] = useTransition();
+
+  const totalCentavos = parsePeso(amount) ?? 0;
+
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      toast.error("Add a title.");
+      return;
+    }
+    if (totalCentavos <= 0) {
+      toast.error("Enter an amount above ₱0.00.");
+      return;
+    }
+    startTransition(async () => {
+      const res = await updateExpense(bill.id, {
+        title: title.trim(),
+        total_centavos: totalCentavos,
+        paid_by_member_id: payerId,
+        cycle_month: cycle,
+        expense_date: bill.expense_date,
+        due_date: dueDate || null,
+        category,
+        split,
+        notes: notes.trim() || undefined,
+      });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Updated ${title.trim()}`);
+      onClose();
+    });
+  };
+
+  return (
+    <form onSubmit={save} className="space-y-4 pt-2">
+      <div className="space-y-1.5">
+        <Label htmlFor="edit-bill-title">What for?</Label>
+        <Input id="edit-bill-title" value={title} onChange={(e) => setTitle(e.target.value)} className="h-11" required />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="edit-bill-amount">Amount</Label>
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
+            <Input
+              id="edit-bill-amount"
+              type="text"
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="h-11 pl-7 font-semibold tabular-nums"
+              required
+            />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="edit-bill-payer">Paid by</Label>
+          <select
+            id="edit-bill-payer"
+            value={payerId}
+            onChange={(e) => setPayerId(e.target.value)}
+            className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+          >
+            {members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.display_name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="edit-bill-type">Type</Label>
+          <select
+            id="edit-bill-type"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as "one_off" | "recurring")}
+            className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+          >
+            <option value="one_off">One-off</option>
+            <option value="recurring">Monthly bill</option>
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="edit-bill-due">Due date (optional)</Label>
+          <Input id="edit-bill-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-11" />
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label>Split</Label>
+        <SplitEditor members={members} totalCentavos={totalCentavos} value={split} onChange={setSplit} />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="edit-bill-notes">Note (optional)</Label>
+        <Input id="edit-bill-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional note" className="h-11" />
+      </div>
+
+      <Button type="submit" size="lg" className="w-full" disabled={pending}>
+        {pending ? "Saving…" : "Save changes"}
+      </Button>
+    </form>
+  );
+}
+
 export function BillsView({ cycle, viewer, members, expenses, templates }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [editingBill, setEditingBill] = useState<Expense | null>(null);
   const [generating, startGenerate] = useTransition();
-  const [mutating, startMutate] = useTransition();
+  const [, startMutate] = useTransition();
 
   const today = todayISO();
   const memberMap = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
@@ -83,8 +232,13 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
 
   const missingTemplates = useMemo(() => {
     const existingIds = new Set(expenses.map((e) => e.template_id).filter(Boolean));
-    return templates.filter((t) => t.is_active && !existingIds.has(t.id));
-  }, [expenses, templates]);
+    return templates.filter((t) => {
+      if (!t.is_active || existingIds.has(t.id)) return false;
+      if (t.default_payer_id === viewer.id) return true;
+      const shares = t.default_splits_json?.shares ?? [];
+      return shares.length === 0 || shares.some((s) => s.member_id === viewer.id);
+    });
+  }, [expenses, templates, viewer.id]);
 
   const filtered = useMemo(() => {
     if (filter === "all") return optimisticBills;
@@ -197,8 +351,8 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
             const isOverdue = bill.status !== "draft" && bill.status !== "paid" && bill.due_date !== null && today > bill.due_date;
             const canToggle =
               bill.status !== "draft" &&
-              (viewer.role === "owner" || bill.created_by_member_id === viewer.id || bill.paid_by_member_id === viewer.id);
-            const canDelete = viewer.role === "owner" || bill.created_by_member_id === viewer.id;
+              (bill.created_by_member_id === viewer.id || bill.paid_by_member_id === viewer.id);
+            const canDelete = bill.created_by_member_id === viewer.id || bill.paid_by_member_id === viewer.id;
             const splitSummary = bill.expense_splits
               .map((s) => `${memberMap.get(s.member_id)?.display_name ?? "?"} ${formatPeso(s.owed_centavos)}`)
               .join(" · ");
@@ -225,24 +379,34 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                     </span>
                     <div className="flex items-center gap-1">
                       {canToggle && (
-                        <Button
-                          type="button"
-                          variant={bill.status === "paid" ? "secondary" : "outline"}
-                          size="xs"
-                          disabled={mutating}
-                          onClick={() => togglePaid(bill)}
-                          className="h-8 px-2.5"
-                        >
-                          <Check className="size-3.5" />
-                          <span>{bill.status === "paid" ? "Paid" : "Mark paid"}</span>
-                        </Button>
+                        <>
+                          <Button
+                            type="button"
+                            variant={bill.status === "paid" ? "secondary" : "outline"}
+                            size="xs"
+                            onClick={() => togglePaid(bill)}
+                            className="h-8 px-2.5"
+                          >
+                            <Check className="size-3.5" />
+                            <span>{bill.status === "paid" ? "Paid" : "Mark paid"}</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => setEditingBill(bill)}
+                            aria-label={`Edit ${bill.title}`}
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                        </>
                       )}
                       {canDelete && (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          disabled={mutating}
                           onClick={() => handleDelete(bill)}
                           aria-label={`Delete ${bill.title}`}
                           className="h-8 w-8 text-muted-foreground hover:text-negative"
@@ -260,6 +424,26 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
           })}
         </div>
       )}
+
+      <Drawer open={editingBill !== null} onOpenChange={(open) => !open && setEditingBill(null)}>
+        <DrawerContent>
+          <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
+            <DrawerHeader className="px-0">
+              <DrawerTitle>Edit bill</DrawerTitle>
+              <DrawerDescription>Update title, amount, payer, or split for {formatCycle(cycle)}.</DrawerDescription>
+            </DrawerHeader>
+            {editingBill && (
+              <EditBillForm
+                key={editingBill.id}
+                bill={editingBill}
+                cycle={cycle}
+                members={members}
+                onClose={() => setEditingBill(null)}
+              />
+            )}
+          </div>
+        </DrawerContent>
+      </Drawer>
     </div>
   );
 }

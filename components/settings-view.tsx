@@ -4,13 +4,15 @@ import { useState, useTransition } from "react";
 import { LogOut, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import {
+  deleteBillingAccount,
   deleteTemplate,
   inviteMember,
   removeInvite,
+  removeMember,
   renameHousehold,
   renameMember,
+  saveBillingAccount,
   saveTemplate,
-  updateBillingAccount,
 } from "@/app/actions";
 import { SplitEditor } from "@/components/split-editor";
 import { Button } from "@/components/ui/button";
@@ -42,10 +44,29 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
   const [inviteName, setInviteName] = useState("");
   const [inviteRole, setInviteRole] = useState<"member" | "owner">("member");
 
-  // SPayLater / billing accounts
-  const spay = accounts.find((a) => /spay/i.test(a.name)) ?? accounts.find((a) => a.due_day !== null) ?? null;
-  const [cutoffDay, setCutoffDay] = useState(String(spay?.cutoff_day ?? 5));
-  const [dueDay, setDueDay] = useState(String(spay?.due_day ?? 27));
+  // Billing accounts drawer (SPayLater / credit cards with separate cut-off & due days)
+  const cycleAccounts = accounts.filter((a) => a.cutoff_day !== null || a.due_day !== null || /spay|card|credit/i.test(a.name));
+  const [acctOpen, setAcctOpen] = useState(false);
+  const [acctId, setAcctId] = useState<string | undefined>(undefined);
+  const [acctName, setAcctName] = useState("");
+  const [acctCutoff, setAcctCutoff] = useState("5");
+  const [acctDue, setAcctDue] = useState("27");
+
+  const openNewAccount = () => {
+    setAcctId(undefined);
+    setAcctName(`${viewer.display_name}'s SPayLater`);
+    setAcctCutoff("5");
+    setAcctDue("27");
+    setAcctOpen(true);
+  };
+
+  const openEditAccount = (a: BillingAccount) => {
+    setAcctId(a.id);
+    setAcctName(a.name);
+    setAcctCutoff(String(a.cutoff_day ?? 5));
+    setAcctDue(String(a.due_day ?? 27));
+    setAcctOpen(true);
+  };
 
   // Member inline rename
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
@@ -63,7 +84,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
   const openNewTemplate = () => {
     setTplId(undefined);
     setTplTitle("");
-    setTplPayer(members.find((m) => m.role === "owner")?.id ?? viewer.id);
+    setTplPayer(viewer.id);
     setTplDay("15");
     setTplAmount("");
     setTplSplit({ mode: "equal", shares: members.map((m) => ({ member_id: m.id })) });
@@ -112,6 +133,14 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
     });
   };
 
+  const handleRemoveMember = (id: string, name: string) => {
+    startTransition(async () => {
+      const res = await removeMember(id);
+      if (!res.ok) toast.error(res.error);
+      else toast.success(`Removed ${name}`);
+    });
+  };
+
   const handleRenameMember = (id: string) => {
     startTransition(async () => {
       const res = await renameMember(id, memberNameDraft);
@@ -125,15 +154,26 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
 
   const handleSaveBilling = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!spay) return;
     startTransition(async () => {
-      const res = await updateBillingAccount({
-        id: spay.id,
-        cutoff_day: Number(cutoffDay),
-        due_day: Number(dueDay),
+      const res = await saveBillingAccount({
+        id: acctId,
+        name: acctName,
+        cutoff_day: Number(acctCutoff),
+        due_day: Number(acctDue),
       });
       if (!res.ok) toast.error(res.error);
-      else toast.success(`${spay.name} cycle saved`);
+      else {
+        toast.success(acctId ? `${acctName} updated` : `${acctName} added`);
+        setAcctOpen(false);
+      }
+    });
+  };
+
+  const handleDeleteBilling = (a: BillingAccount) => {
+    startTransition(async () => {
+      const res = await deleteBillingAccount(a.id);
+      if (!res.ok) toast.error(res.error);
+      else toast.success(`Removed ${a.name}`);
     });
   };
 
@@ -240,20 +280,35 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                       </div>
                       <p className="truncate text-xs text-muted-foreground">{m.email}</p>
                     </div>
-                    {canRename && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Rename ${m.display_name}`}
-                        onClick={() => {
-                          setEditingMemberId(m.id);
-                          setMemberNameDraft(m.display_name);
-                        }}
-                      >
-                        <Pencil className="size-3.5" />
-                      </Button>
-                    )}
+                    <div className="flex shrink-0 items-center gap-1">
+                      {canRename && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Rename ${m.display_name}`}
+                          onClick={() => {
+                            setEditingMemberId(m.id);
+                            setMemberNameDraft(m.display_name);
+                          }}
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                      )}
+                      {isOwner && m.id !== viewer.id && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={pending}
+                          aria-label={`Remove ${m.display_name}`}
+                          onClick={() => handleRemoveMember(m.id, m.display_name)}
+                          className="text-muted-foreground hover:text-negative"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      )}
+                    </div>
                   </>
                 )}
               </div>
@@ -327,66 +382,72 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
         )}
       </section>
 
-      {/* SPayLater Billing Cycle */}
-      {spay && (
-        <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
+      {/* Billing Accounts & Cycles (everyone can add/edit their own SPayLater / credit cycle) */}
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-foreground">{spay.name} billing cycle</h2>
-            <p className="text-xs text-muted-foreground">
-              Currently cut-off on the {ordinal(spay.cutoff_day ?? 5)}, due on the {ordinal(spay.due_day ?? 27)}.
-            </p>
+            <h2 className="text-sm font-semibold text-foreground">Billing accounts &amp; cycles</h2>
+            <p className="text-xs text-muted-foreground">Each member&apos;s SPayLater or credit cut-off &amp; due day</p>
           </div>
-          {isOwner && (
-            <form onSubmit={handleSaveBilling} className="grid grid-cols-3 items-end gap-2">
-              <div className="space-y-1">
-                <Label htmlFor="cutoff-day" className="text-xs">
-                  Cut-off day
-                </Label>
-                <Input
-                  id="cutoff-day"
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={cutoffDay}
-                  onChange={(e) => setCutoffDay(e.target.value)}
-                  className="h-11 tabular-nums"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="due-day" className="text-xs">
-                  Due day
-                </Label>
-                <Input
-                  id="due-day"
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={dueDay}
-                  onChange={(e) => setDueDay(e.target.value)}
-                  className="h-11 tabular-nums"
-                />
-              </div>
-              <Button type="submit" disabled={pending}>
-                Save
-              </Button>
-            </form>
-          )}
-        </section>
-      )}
+          <Button type="button" variant="outline" size="sm" onClick={openNewAccount}>
+            <Plus className="size-3.5" />
+            <span>Add</span>
+          </Button>
+        </div>
 
-      {/* Recurring Bill Templates */}
+        {cycleAccounts.length === 0 ? (
+          <p className="py-2 text-xs text-muted-foreground">No billing cycles yet. Tap Add to set up your SPayLater.</p>
+        ) : (
+          <div className="divide-y divide-border">
+            {cycleAccounts.map((a) => (
+              <div key={a.id} className="flex items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-foreground">{a.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Cut-off on the {ordinal(a.cutoff_day ?? 5)}, due on the {ordinal(a.due_day ?? 27)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => openEditAccount(a)}
+                    aria-label={`Edit ${a.name}`}
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
+                  {cycleAccounts.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={pending}
+                      onClick={() => handleDeleteBilling(a)}
+                      aria-label={`Delete ${a.name}`}
+                      className="text-muted-foreground hover:text-negative"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Recurring Bill Templates (any member can manage templates they participate in) */}
       <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-foreground">Recurring bill templates</h2>
             <p className="text-xs text-muted-foreground">Meralco, DITO, water, subscriptions</p>
           </div>
-          {isOwner && (
-            <Button type="button" variant="outline" size="sm" onClick={openNewTemplate}>
-              <Plus className="size-3.5" />
-              <span>Add</span>
-            </Button>
-          )}
+          <Button type="button" variant="outline" size="sm" onClick={openNewTemplate}>
+            <Plus className="size-3.5" />
+            <span>Add</span>
+          </Button>
         </div>
 
         {templates.length === 0 ? (
@@ -402,30 +463,28 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                     {t.default_amount_centavos ? ` · ${formatPeso(t.default_amount_centavos)}` : " · variable"}
                   </p>
                 </div>
-                {isOwner && (
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => openEditTemplate(t)}
-                      aria-label={`Edit ${t.title}`}
-                    >
-                      <Pencil className="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={pending}
-                      onClick={() => handleDeleteTemplate(t.id)}
-                      aria-label={`Delete ${t.title}`}
-                      className="text-muted-foreground hover:text-negative"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  </div>
-                )}
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => openEditTemplate(t)}
+                    aria-label={`Edit ${t.title}`}
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={pending}
+                    onClick={() => handleDeleteTemplate(t.id)}
+                    aria-label={`Delete ${t.title}`}
+                    className="text-muted-foreground hover:text-negative"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -439,6 +498,63 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
           <span>Sign out</span>
         </Button>
       </form>
+
+      {/* Billing Account Drawer */}
+      <Drawer open={acctOpen} onOpenChange={setAcctOpen}>
+        <DrawerContent>
+          <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
+            <DrawerHeader className="px-0">
+              <DrawerTitle>{acctId ? "Edit billing account" : "New billing account"}</DrawerTitle>
+              <DrawerDescription>Set a separate SPayLater or credit card cut-off and due day.</DrawerDescription>
+            </DrawerHeader>
+
+            <form onSubmit={handleSaveBilling} className="space-y-4 pt-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="acct-name">Account name</Label>
+                <Input
+                  id="acct-name"
+                  value={acctName}
+                  onChange={(e) => setAcctName(e.target.value)}
+                  placeholder="e.g. Micah's SPayLater"
+                  className="h-11"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="acct-cutoff">Cut-off day</Label>
+                  <Input
+                    id="acct-cutoff"
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={acctCutoff}
+                    onChange={(e) => setAcctCutoff(e.target.value)}
+                    className="h-11 tabular-nums"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="acct-due">Due day</Label>
+                  <Input
+                    id="acct-due"
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={acctDue}
+                    onChange={(e) => setAcctDue(e.target.value)}
+                    className="h-11 tabular-nums"
+                    required
+                  />
+                </div>
+              </div>
+              <Button type="submit" size="lg" className="w-full" disabled={pending}>
+                {pending ? "Saving…" : "Save billing account"}
+              </Button>
+            </form>
+          </div>
+        </DrawerContent>
+      </Drawer>
 
       {/* Template Drawer */}
       <Drawer open={tplOpen} onOpenChange={setTplOpen}>

@@ -33,6 +33,7 @@ export const installmentInput = z.object({
   amount_centavos: positiveCentavos,
   fee_centavos: centavos.nonnegative().default(0),
   term_months: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]),
+  already_paid: z.number().int().min(0).max(11).default(0),
   first_cycle_month: cycle,
   paid_by_member_id: id,
   billing_account_id: id.nullable(),
@@ -40,14 +41,25 @@ export const installmentInput = z.object({
 });
 export type InstallmentInput = z.input<typeof installmentInput>;
 
+export const updateInstallmentInput = z.object({
+  title: z.string().trim().min(1, "Add the item or order name.").max(80),
+  principal_centavos: positiveCentavos,
+  fee_centavos: centavos.nonnegative().default(0),
+  paid_by_member_id: id,
+  billing_account_id: id.nullable(),
+  split: splitRuleSchema,
+});
+export type UpdateInstallmentInput = z.input<typeof updateInstallmentInput>;
+
 export const settlementInput = z
   .object({
     from_member_id: id,
     to_member_id: id,
     amount_centavos: positiveCentavos,
     cycle_month: cycle,
-    method: z.enum(["GCash", "Maya", "Bank Transfer", "Cash"]),
+    method: z.enum(["GCash", "Maya", "MariBank", "Bank Transfer", "Cash"]),
     note: z.string().trim().max(280).optional(),
+    expense_ids: z.array(id).optional(),
   })
   .refine((v) => v.from_member_id !== v.to_member_id, { message: "Pick two different people.", path: ["to_member_id"] });
 export type SettlementInput = z.infer<typeof settlementInput>;
@@ -59,7 +71,8 @@ export const inviteInput = z.object({
 });
 
 export const billingAccountInput = z.object({
-  id,
+  id: id.optional(),
+  name: z.string().trim().min(1, "Add an account name.").max(50),
   cutoff_day: z.number().int().min(1).max(31),
   due_day: z.number().int().min(1).max(31),
 });

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { createExpense, createInstallment, recordSettlement } from "@/app/actions";
+import { MethodPicker } from "@/components/method-picker";
 import { SplitEditor } from "@/components/split-editor";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
@@ -13,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CYCLE_RE, firstCycleForPurchase, formatCycle, ordinal, todayISO } from "@/lib/cycle";
 import { formatPeso, parsePeso, sliceInstallments } from "@/lib/money";
-import { SETTLEMENT_METHODS, type BillingAccount, type Member, type SplitRule } from "@/lib/types";
+import { type BillingAccount, type Member, type SplitRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type AddSheetTab = "expense" | "installment" | "settle";
@@ -53,6 +54,7 @@ const installmentFormSchema = z.object({
     .optional()
     .refine((v) => !v || v.trim() === "" || (parsePeso(v) !== null && (parsePeso(v) ?? -1) >= 0), "Invalid fee."),
   term_months: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]),
+  already_paid: z.number().int().min(0).max(11),
   first_cycle_month: z.string().regex(CYCLE_RE, "Use YYYY-MM."),
   paid_by_member_id: z.string().min(1),
   billing_account_id: z.string(),
@@ -66,7 +68,7 @@ const settleFormSchema = z
       const c = parsePeso(v);
       return c !== null && c > 0;
     }, "Enter an amount above ₱0.00."),
-    method: z.enum(["GCash", "Maya", "Bank Transfer", "Cash"]),
+    method: z.enum(["GCash", "Maya", "MariBank", "Bank Transfer", "Cash"]),
     note: z.string().max(280).optional(),
   })
   .refine((v) => v.from_member_id !== v.to_member_id, {
@@ -77,6 +79,32 @@ const settleFormSchema = z
 const TERMS = [1, 3, 6, 12] as const;
 
 export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, viewer, members, accounts }: Props) {
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange}>
+      <DrawerContent>
+        {open && (
+          <AddSheetBody
+            defaultTab={defaultTab}
+            cycle={cycle}
+            viewer={viewer}
+            members={members}
+            accounts={accounts}
+            onClose={() => onOpenChange(false)}
+          />
+        )}
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+function AddSheetBody({
+  defaultTab,
+  cycle,
+  viewer,
+  members,
+  accounts,
+  onClose,
+}: Omit<Props, "open" | "onOpenChange"> & { defaultTab: AddSheetTab; onClose: () => void }) {
   const [tab, setTab] = useState<AddSheetTab>(defaultTab);
   const [pending, startTransition] = useTransition();
 
@@ -85,16 +113,17 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
     () => accounts.find((a) => /spay/i.test(a.name)) ?? accounts.find((a) => a.due_day !== null) ?? accounts[0] ?? null,
     [accounts],
   );
+  const defaultOther = useMemo(() => members.find((m) => m.id !== owner.id) ?? members[0], [members, owner.id]);
 
   const [expenseSplit, setExpenseSplit] = useState<SplitRule>(() => ({
     mode: "equal",
     shares: members.map((m) => ({ member_id: m.id })),
   }));
 
-  const [installmentSplit, setInstallmentSplit] = useState<SplitRule>(() => {
-    const other = members.find((m) => m.id !== owner.id) ?? members[0];
-    return { mode: "full", shares: other ? [{ member_id: other.id }] : [] };
-  });
+  const [installmentSplit, setInstallmentSplit] = useState<SplitRule>(() => ({
+    mode: "full",
+    shares: defaultOther ? [{ member_id: defaultOther.id }] : [],
+  }));
 
   const expenseForm = useForm<z.infer<typeof expenseFormSchema>>({
     resolver: zodResolver(expenseFormSchema),
@@ -117,56 +146,27 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
       amount: "",
       fee: "",
       term_months: 3,
+      already_paid: 0,
       first_cycle_month: firstCycleForPurchase(spayAccount?.cutoff_day ?? 5),
-      paid_by_member_id: owner.id,
+      paid_by_member_id: viewer.id,
       billing_account_id: spayAccount?.id ?? "",
     },
   });
+
+  const otherMembers = useMemo(() => members.filter((m) => m.id !== viewer.id), [members, viewer.id]);
+  const [settleDirection, setSettleDirection] = useState<"paid" | "received">("paid");
+  const [settleCounterparty, setSettleCounterparty] = useState<string>(() => otherMembers[0]?.id ?? "");
 
   const settleForm = useForm<z.infer<typeof settleFormSchema>>({
     resolver: zodResolver(settleFormSchema),
     defaultValues: {
-      from_member_id: members.find((m) => m.id !== owner.id)?.id ?? viewer.id,
-      to_member_id: owner.id,
+      from_member_id: viewer.id,
+      to_member_id: otherMembers[0]?.id ?? viewer.id,
       amount: "",
       method: "GCash",
       note: "",
     },
   });
-
-  useEffect(() => {
-    if (!open) return;
-    setTab(defaultTab);
-    expenseForm.reset({
-      title: "",
-      amount: "",
-      paid_by_member_id: viewer.id,
-      category: "one_off",
-      expense_date: todayISO(),
-      due_date: "",
-      notes: "",
-    });
-    setExpenseSplit({ mode: "equal", shares: members.map((m) => ({ member_id: m.id })) });
-    installmentForm.reset({
-      title: "",
-      amount_mode: "total",
-      amount: "",
-      fee: "",
-      term_months: 3,
-      first_cycle_month: firstCycleForPurchase(spayAccount?.cutoff_day ?? 5),
-      paid_by_member_id: owner.id,
-      billing_account_id: spayAccount?.id ?? "",
-    });
-    const other = members.find((m) => m.id !== owner.id) ?? members[0];
-    setInstallmentSplit({ mode: "full", shares: other ? [{ member_id: other.id }] : [] });
-    settleForm.reset({
-      from_member_id: other?.id ?? viewer.id,
-      to_member_id: owner.id,
-      amount: "",
-      method: "GCash",
-      note: "",
-    });
-  }, [open, defaultTab, viewer.id, owner.id, members, spayAccount, expenseForm, installmentForm, settleForm]);
 
   const expAmountRaw = useWatch({ control: expenseForm.control, name: "amount" });
   const expTotalCentavos = parsePeso(expAmountRaw ?? "") ?? 0;
@@ -211,7 +211,7 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
         return;
       }
       toast.success(`Added ${values.title}`);
-      onOpenChange(false);
+      onClose();
     });
   });
 
@@ -226,6 +226,7 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
         amount_centavos: amount,
         fee_centavos: fee,
         term_months: values.term_months,
+        already_paid: Math.min(values.already_paid, values.term_months - 1),
         first_cycle_month: values.first_cycle_month,
         paid_by_member_id: values.paid_by_member_id,
         billing_account_id: values.billing_account_id || null,
@@ -236,17 +237,19 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
         return;
       }
       toast.success(`Created ${values.term_months}-month plan for ${values.title}`);
-      onOpenChange(false);
+      onClose();
     });
   });
 
   const submitSettle = settleForm.handleSubmit((values) => {
     const amount = parsePeso(values.amount);
-    if (!amount || amount <= 0) return;
+    if (!amount || amount <= 0 || !settleCounterparty) return;
+    const fromId = settleDirection === "paid" ? viewer.id : settleCounterparty;
+    const toId = settleDirection === "paid" ? settleCounterparty : viewer.id;
     startTransition(async () => {
       const res = await recordSettlement({
-        from_member_id: values.from_member_id,
-        to_member_id: values.to_member_id,
+        from_member_id: fromId,
+        to_member_id: toId,
         amount_centavos: amount,
         cycle_month: cycle,
         method: values.method,
@@ -257,14 +260,12 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
         return;
       }
       toast.success(`Recorded ${formatPeso(amount)} via ${values.method}`);
-      onOpenChange(false);
+      onClose();
     });
   });
 
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
-        <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
+    <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
           <DrawerHeader className="px-0 pb-3">
             <DrawerTitle>Add entry</DrawerTitle>
             <DrawerDescription>For {formatCycle(cycle)} household ledger.</DrawerDescription>
@@ -432,7 +433,12 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
                     <button
                       key={t}
                       type="button"
-                      onClick={() => installmentForm.setValue("term_months", t)}
+                      onClick={() => {
+                        installmentForm.setValue("term_months", t);
+                        if (installmentForm.getValues("already_paid") >= t) {
+                          installmentForm.setValue("already_paid", Math.max(0, t - 1));
+                        }
+                      }}
                       className={cn(
                         "h-11 rounded-xl border text-sm font-medium tabular-nums transition-colors",
                         instTerm === t
@@ -452,6 +458,22 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
                   <Input id="inst-cycle" type="month" className="h-11 tabular-nums" {...installmentForm.register("first_cycle_month")} />
                 </div>
                 <div className="space-y-1.5">
+                  <Label htmlFor="inst-paid">Already paid (months)</Label>
+                  <Input
+                    id="inst-paid"
+                    type="number"
+                    min={0}
+                    max={Math.max(0, instTerm - 1)}
+                    className="h-11 tabular-nums"
+                    {...installmentForm.register("already_paid", {
+                      setValueAs: (v) => (v === "" || v === null || v === undefined ? 0 : Number(v)),
+                    })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
                   <Label htmlFor="inst-payer">Paid by</Label>
                   <select
                     id="inst-payer"
@@ -465,25 +487,31 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
                     ))}
                   </select>
                 </div>
+                {accounts.length > 0 && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="inst-account">Billing account</Label>
+                    <select
+                      id="inst-account"
+                      className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                      {...installmentForm.register("billing_account_id", {
+                        onChange: (e) => {
+                          const acct = accounts.find((a) => a.id === e.target.value);
+                          if (acct?.cutoff_day) {
+                            installmentForm.setValue("first_cycle_month", firstCycleForPurchase(acct.cutoff_day));
+                          }
+                        },
+                      })}
+                    >
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                          {a.due_day ? ` (due ${ordinal(a.due_day)})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
-
-              {accounts.length > 0 && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="inst-account">Billing account</Label>
-                  <select
-                    id="inst-account"
-                    className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                    {...installmentForm.register("billing_account_id")}
-                  >
-                    {accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                        {a.due_day ? ` (due ${ordinal(a.due_day)})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
 
               <div className="space-y-1.5">
                 <Label>Split assignment</Label>
@@ -522,39 +550,66 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
 
           {tab === "settle" && (
             <form onSubmit={submitSettle} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-settle-from">From</Label>
-                  <select
-                    id="add-settle-from"
-                    className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                    {...settleForm.register("from_member_id")}
-                  >
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-settle-to">To</Label>
-                  <select
-                    id="add-settle-to"
-                    className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                    {...settleForm.register("to_member_id")}
-                  >
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettleDirection("paid");
+                    settleForm.setValue("from_member_id", viewer.id);
+                    settleForm.setValue("to_member_id", settleCounterparty);
+                  }}
+                  className={cn(
+                    "h-11 rounded-xl border text-sm font-medium transition-colors",
+                    settleDirection === "paid"
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  I paid
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettleDirection("received");
+                    settleForm.setValue("from_member_id", settleCounterparty);
+                    settleForm.setValue("to_member_id", viewer.id);
+                  }}
+                  className={cn(
+                    "h-11 rounded-xl border text-sm font-medium transition-colors",
+                    settleDirection === "received"
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  I received
+                </button>
               </div>
-              {settleForm.formState.errors.to_member_id && (
-                <p className="text-xs text-negative">{settleForm.formState.errors.to_member_id.message}</p>
-              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="add-settle-other">{settleDirection === "paid" ? "Paid to" : "Received from"}</Label>
+                <select
+                  id="add-settle-other"
+                  value={settleCounterparty}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSettleCounterparty(id);
+                    if (settleDirection === "paid") {
+                      settleForm.setValue("from_member_id", viewer.id);
+                      settleForm.setValue("to_member_id", id);
+                    } else {
+                      settleForm.setValue("from_member_id", id);
+                      settleForm.setValue("to_member_id", viewer.id);
+                    }
+                  }}
+                  className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                >
+                  {otherMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.display_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div className="space-y-1.5">
                 <Label htmlFor="add-settle-amount">Amount</Label>
@@ -575,24 +630,11 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
               </div>
 
               <div className="space-y-1.5">
-                <Label>Method</Label>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {SETTLEMENT_METHODS.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => settleForm.setValue("method", m)}
-                      className={cn(
-                        "h-11 rounded-xl border px-3 text-sm font-medium transition-colors",
-                        settleMethod === m
-                          ? "border-foreground bg-foreground text-background"
-                          : "border-border bg-card text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {m}
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between">
+                  <Label>Method</Label>
+                  <span className="text-xs font-medium text-muted-foreground">{settleMethod}</span>
                 </div>
+                <MethodPicker value={settleMethod} onChange={(m) => settleForm.setValue("method", m)} />
               </div>
 
               <div className="space-y-1.5">
@@ -606,7 +648,5 @@ export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, vi
             </form>
           )}
         </div>
-      </DrawerContent>
-    </Drawer>
   );
 }

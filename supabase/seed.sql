@@ -10,9 +10,9 @@ begin
 
   -- Inviting an email pre-creates the matching member profile (trigger).
   insert into public.allowed_emails (email, household_id, role, display_name) values
-    ('owner@gmail.com',  hid, 'owner',  'Mark'),
-    ('sister@gmail.com', hid, 'member', 'Sister'),
-    ('mother@gmail.com', hid, 'member', 'Mom');
+    ('gamboamark8@gmail.com',  hid, 'owner',  'Mark'),
+    ('gamboamark21@gmail.com', hid, 'member', 'Sister'),
+    ('gamboamark31@gmail.com', hid, 'member', 'Mom');
 
   update public.members set sort_order = case display_name
     when 'Mark' then 0 when 'Sister' then 1 when 'Mom' then 2 else 9 end

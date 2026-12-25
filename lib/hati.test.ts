@@ -3,7 +3,7 @@ import { allocateByWeights, formatPeso, parsePeso, sliceInstallments, splitEvenl
 import { resolveSplits } from "./split";
 import { computeLedger } from "./netting";
 import { addMonths, dateInCycle } from "./cycle";
-import { formatSummaryText } from "./summary";
+import { formatHouseholdSummaryText, formatSummaryText } from "./summary";
 import type { BillingAccount, Expense, Member } from "./types";
 
 describe("money", () => {
@@ -128,6 +128,59 @@ describe("netting", () => {
     const ledger = computeLedger(expenses, [{ from_member_id: "sis", to_member_id: "mark", amount_centavos: 74950 }], ["mark", "sis", "mom"]);
     expect(ledger.debts.find((d) => d.from === "sis")).toBeUndefined();
   });
+  it("handles 100% personal self-paid bills with zero debts created", () => {
+    const personal = [
+      exp({
+        id: "p1",
+        title: "BPI Credit Card",
+        total_centavos: 1250000,
+        paid_by_member_id: "sis",
+        expense_splits: [{ member_id: "sis", owed_centavos: 1250000 }],
+      }),
+    ];
+    const ledger = computeLedger(personal, [], ["mark", "sis", "mom"]);
+    expect(ledger.debts).toEqual([]);
+    expect(ledger.pairs).toEqual([]);
+    expect(ledger.net).toEqual({ mark: 0, sis: 0, mom: 0 });
+  });
+
+  it("keeps separate pairs isolated (Mark↔Sis vs Sis↔Mom)", () => {
+    const multi = [
+      exp({
+        id: "a",
+        title: "Mark SPayLater",
+        total_centavos: 100000,
+        paid_by_member_id: "mark",
+        expense_splits: [{ member_id: "sis", owed_centavos: 100000 }],
+      }),
+      exp({
+        id: "b",
+        title: "Groceries",
+        total_centavos: 400000,
+        paid_by_member_id: "sis",
+        expense_splits: [
+          { member_id: "sis", owed_centavos: 200000 },
+          { member_id: "mom", owed_centavos: 200000 },
+        ],
+      }),
+    ];
+    const ledger = computeLedger(multi, [], ["mark", "sis", "mom"]);
+    expect(ledger.debts).toEqual([
+      { from: "sis", to: "mark", amount: 100000, gross: 100000, settled: 0 },
+      { from: "mom", to: "sis", amount: 200000, gross: 200000, settled: 0 },
+    ]);
+    // Sister owes Mark ₱1,000 AND Mom owes Sister ₱2,000 (not collapsed into one bogus transfer).
+    expect(ledger.net).toEqual({ mark: 100000, sis: 100000, mom: -200000 });
+  });
+
+  it("handles overpayment cleanly by flipping remaining direction", () => {
+    const ledger = computeLedger(
+      [exp({ id: "o", title: "Snacks", total_centavos: 50000, paid_by_member_id: "mark", expense_splits: [{ member_id: "sis", owed_centavos: 50000 }] })],
+      [{ from_member_id: "sis", to_member_id: "mark", amount_centavos: 60000 }],
+      ["mark", "sis"],
+    );
+    expect(ledger.debts).toEqual([{ from: "mark", to: "sis", amount: 10000, gross: -50000, settled: -60000 }]);
+  });
 });
 
 describe("summary", () => {
@@ -142,5 +195,36 @@ describe("summary", () => {
         "Net due to Mark: ₱749.50 (SPayLater due on the 27th)",
       ].join("\n"),
     );
+  });
+
+  it("includes partial settlements in summary and updates net", () => {
+    const text = formatSummaryText(members[1], {
+      cycle: "2026-12",
+      members,
+      expenses,
+      settlements: [
+        {
+          id: "s1",
+          household_id: "h",
+          from_member_id: "sis",
+          to_member_id: "mark",
+          amount_centavos: 24950,
+          cycle_month: "2026-12",
+          method: "MariBank",
+          settled_at: "",
+          note: null,
+          created_by_member_id: "sis",
+        },
+      ],
+      accounts: [spay],
+    });
+    expect(text).toContain("• Less: paid to Mark via MariBank: -₱249.50");
+    expect(text).toContain("Net due to Mark: ₱500.00");
+  });
+
+  it("formats household summary across all pairs", () => {
+    const text = formatHouseholdSummaryText("Home", { cycle: "2026-12", members, expenses, settlements: [], accounts: [spay] });
+    expect(text).toContain("• Sister → Mark: ₱749.50");
+    expect(text).toContain("• Mom → Mark: ₱1,000.00");
   });
 });
