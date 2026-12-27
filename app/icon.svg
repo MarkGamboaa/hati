@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="hati-1k-bg" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#12213F" />
+      <stop offset="100%" stop-color="#091122" />
+    </linearGradient>
+    <linearGradient id="hati-1k-bill" x1="4" y1="9" x2="32" y2="27" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2E82F7" />
+      <stop offset="100%" stop-color="#124CC2" />
+    </linearGradient>
+    <clipPath id="hati-bill-left">
+      <polygon points="0,0 21.5,0 13.5,36 0,36" />
+    </clipPath>
+    <clipPath id="hati-bill-right">
+      <polygon points="22.5,0 36,0 36,36 14.5,36" />
+    </clipPath>
+  </defs>
+
+  <rect width="36" height="36" rx="10" fill="url(#hati-1k-bg)" />
+
+  <g transform="translate(-0.7 -0.7)" clip-path="url(#hati-bill-left)">
+    <rect x="4.5" y="10" width="27" height="16" rx="2.6" fill="url(#hati-1k-bill)" />
+    <rect x="6" y="11.5" width="24" height="13" rx="1.4" stroke="#93C5FD" stroke-opacity="0.45" stroke-width="0.9" />
+    <text
+      x="10.8"
+      y="21.3"
+      text-anchor="middle"
+      fill="#FFFFFF"
+      font-family="Inter, ui-sans-serif, system-ui, sans-serif"
+      font-size="10.5"
+      font-weight="800"
+    >
+      ₱
+    </text>
+  </g>
+
+  <g transform="translate(0.7 0.7)" clip-path="url(#hati-bill-right)">
+    <rect x="4.5" y="10" width="27" height="16" rx="2.6" fill="url(#hati-1k-bill)" />
+    <rect x="6" y="11.5" width="24" height="13" rx="1.4" stroke="#93C5FD" stroke-opacity="0.45" stroke-width="0.9" />
+    <rect x="20.2" y="10" width="2.2" height="16" fill="#93C5FD" fill-opacity="0.28" />
+    <ellipse cx="25.8" cy="15.2" rx="2.3" ry="1.8" fill="#0B1933" fill-opacity="0.45" stroke="#BFDBFE" stroke-width="0.8" />
+    <text
+      x="24.2"
+      y="22.8"
+      text-anchor="middle"
+      fill="#DBEAFE"
+      font-family="Inter, ui-sans-serif, system-ui, sans-serif"
+      font-size="5.2"
+      font-weight="800"
+      letter-spacing="-0.2"
+    >
+      1000
+    </text>
+  </g>
+</svg>

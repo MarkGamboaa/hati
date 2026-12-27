@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useOptimistic, useState, useTransition } from "react";
+import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { ArrowRight, Check, ChevronDown, Copy, CreditCard, Eye, EyeOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { deleteSettlement, recordSettlement } from "@/app/actions";
@@ -9,6 +9,16 @@ import { MonthSwitcher } from "@/components/month-switcher";
 import { NavLink } from "@/components/nav-progress";
 import { SettleSheet, type SettlePreset } from "@/components/settle-sheet";
 import { StatusBadge } from "@/components/status-badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { dateInCycle, formatCycle, formatShortDate, ordinal, todayISO } from "@/lib/cycle";
 import { formatPeso, sumCentavos } from "@/lib/money";
@@ -36,7 +46,15 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
   const [settleOpen, setSettleOpen] = useState(false);
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmDeleteSettlement, setConfirmDeleteSettlement] = useState<Settlement | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [, startTransition] = useTransition();
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const [optSettlements, applySettlement] = useOptimistic(
     settlements,
@@ -164,7 +182,11 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       await navigator.clipboard.writeText(text);
       setCopiedId(member.id);
       toast.success(`Copied ${member.display_name}'s summary`);
-      setTimeout(() => setCopiedId((cur) => (cur === member.id ? null : cur)), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedId((cur) => (cur === member.id ? null : cur));
+        copyTimerRef.current = null;
+      }, 1800);
     } catch {
       toast.error("Couldn't copy to clipboard.");
     }
@@ -225,7 +247,25 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
     });
   };
 
-  const otherMembers = members.filter((m) => m.id !== viewer.id);
+  const otherMembers = useMemo(() => members.filter((m) => m.id !== viewer.id), [members, viewer.id]);
+
+  const pairDueByMember = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const m of otherMembers) {
+      let earliest: string | null = null;
+      for (const e of filteredExpenses) {
+        if (e.status === "draft" || e.status === "paid" || !e.due_date) continue;
+        const involvesPair =
+          (e.paid_by_member_id === viewer.id && e.expense_splits.some((s) => s.member_id === m.id && s.owed_centavos > 0)) ||
+          (e.paid_by_member_id === m.id && e.expense_splits.some((s) => s.member_id === viewer.id && s.owed_centavos > 0));
+        if (involvesPair && (!earliest || e.due_date < earliest)) {
+          earliest = e.due_date;
+        }
+      }
+      map.set(m.id, earliest);
+    }
+    return map;
+  }, [otherMembers, filteredExpenses, viewer.id]);
 
   const breakdownFor = (memberId: string) => {
     type Item = {
@@ -310,16 +350,21 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       </header>
 
       {/* Filter pills */}
-      <div className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
+      <div
+        role="group"
+        aria-label="Filter expenses"
+        className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
+      >
         {filterTabs.map((t) => {
           const active = group === t.id;
           return (
             <button
               key={t.id}
               type="button"
+              aria-pressed={active}
               onClick={() => setGroup(t.id)}
               className={cn(
-                "inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors",
+                "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 active
                   ? "bg-primary text-primary-foreground"
                   : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
@@ -341,11 +386,12 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                   <span className="text-xs font-medium text-muted-foreground">To pay</span>
                   <button
                     type="button"
+                    aria-pressed={masked}
                     onClick={() => setMasked((m) => !m)}
                     aria-label={masked ? "Show amounts" : "Hide amounts"}
-                    className="text-muted-foreground hover:text-foreground"
+                    className="-m-1.5 rounded-md p-1.5 text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {masked ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                    {masked ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
                   </button>
                 </div>
                 <p className="mt-1 text-3xl font-semibold tracking-[-0.03em] tabular-nums text-negative md:text-4xl">
@@ -367,11 +413,12 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                 </span>
                 <button
                   type="button"
+                  aria-pressed={masked}
                   onClick={() => setMasked((m) => !m)}
                   aria-label={masked ? "Show amounts" : "Hide amounts"}
-                  className="text-muted-foreground hover:text-foreground"
+                  className="-m-1.5 rounded-md p-1.5 text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {masked ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                  {masked ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
                 </button>
               </div>
               <p
@@ -434,7 +481,8 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
           <h2 className="text-xs font-medium text-muted-foreground">People</h2>
 
           {otherMembers.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border px-5 py-8 text-center">
+            <div className="space-y-3 rounded-xl border border-dashed border-border px-5 py-8 text-center">
+              <p className="text-xs text-muted-foreground">Add your household members to start splitting bills and tracking balances.</p>
               <Button asChild variant="outline" size="sm">
                 <NavLink href="/settings">Invite members</NavLink>
               </Button>
@@ -447,18 +495,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                 );
                 const viewerOwes = pair ? pair.from === viewer.id && pair.amount > 0 : false;
                 const owesViewer = pair ? pair.to === viewer.id && pair.amount > 0 : false;
-                const pairDueISO =
-                  filteredExpenses
-                    .filter(
-                      (e) =>
-                        e.status !== "draft" &&
-                        e.status !== "paid" &&
-                        e.due_date !== null &&
-                        ((e.paid_by_member_id === viewer.id && e.expense_splits.some((s) => s.member_id === m.id && s.owed_centavos > 0)) ||
-                          (e.paid_by_member_id === m.id && e.expense_splits.some((s) => s.member_id === viewer.id && s.owed_centavos > 0))),
-                    )
-                    .map((e) => e.due_date!)
-                    .sort()[0] ?? null;
+                const pairDueISO = pairDueByMember.get(m.id) ?? null;
                 const status = pair ? pairStatus(pair, pairDueISO, today) : null;
                 const expanded = expandedMemberId === m.id;
                 const detail = expanded ? breakdownFor(m.id) : null;
@@ -470,7 +507,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                         type="button"
                         onClick={() => setExpandedMemberId(expanded ? null : m.id)}
                         aria-expanded={expanded}
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <MemberAvatar name={m.display_name} src={m.avatar_url} />
                         <div className="min-w-0 flex-1">
@@ -550,7 +587,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                                           <span className="shrink-0 text-[11px] text-muted-foreground">{item.meta}</span>
                                         )}
                                         {item.paid && (
-                                          <span className="shrink-0 rounded-full bg-positive-soft px-1.5 py-0.5 text-[10px] font-medium text-positive">
+                                          <span className="shrink-0 rounded-full bg-positive-subtle px-1.5 py-0.5 text-[10px] font-medium text-positive">
                                             Paid
                                           </span>
                                         )}
@@ -693,11 +730,11 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            onClick={() => handleDeleteSettlement(s.id)}
-                            aria-label="Remove payment"
-                            className="size-8 text-muted-foreground hover:text-negative"
+                            onClick={() => setConfirmDeleteSettlement(s)}
+                            aria-label={`Remove ${formatPeso(s.amount_centavos)} payment`}
+                            className="relative size-9 text-muted-foreground after:absolute after:-inset-1 after:content-[''] hover:text-negative"
                           >
-                            <Trash2 className="size-3.5" />
+                            <Trash2 className="size-3.5" aria-hidden="true" />
                           </Button>
                         )}
                       </div>
@@ -720,6 +757,34 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         preset={settlePreset}
         onOptimisticSubmit={handleOptimisticSettle}
       />
+
+      <AlertDialog
+        open={confirmDeleteSettlement !== null}
+        onOpenChange={(open) => !open && setConfirmDeleteSettlement(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove recorded payment?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDeleteSettlement
+                ? `This will remove the ${formatPeso(confirmDeleteSettlement.amount_centavos)} ${confirmDeleteSettlement.method} payment and recalculate balances for ${formatCycle(cycle)}.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmDeleteSettlement) handleDeleteSettlement(confirmDeleteSettlement.id);
+                setConfirmDeleteSettlement(null);
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

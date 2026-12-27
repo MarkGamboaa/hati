@@ -49,20 +49,22 @@ export function ThemeSegmented() {
   const current = hydrated ? (theme ?? "system") : null;
 
   return (
-    <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
+    <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="radiogroup" aria-label="Color theme">
       {OPTIONS.map(({ id, label, Icon }) => {
         const active = current === id;
         return (
           <button
             key={id}
             type="button"
+            role="radio"
+            aria-checked={active}
             onClick={() => setTheme(id)}
             className={cn(
-              "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors",
+              "inline-flex h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <Icon className="size-3.5" />
+            <Icon className="size-3.5" aria-hidden="true" />
             <span>{label}</span>
           </button>
         );
@@ -77,12 +79,12 @@ export function ThemeQuickToggle() {
     <button
       type="button"
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-      aria-label="Toggle theme"
+      aria-label="Toggle color theme"
       title="Toggle theme"
-      className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      className="relative inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors outline-none after:absolute after:-inset-1 after:content-[''] hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <Sun className="hidden size-4 dark:block" />
-      <Moon className="block size-4 dark:hidden" />
+      <Sun className="hidden size-4 dark:block" aria-hidden="true" />
+      <Moon className="block size-4 dark:hidden" aria-hidden="true" />
     </button>
   );
 }

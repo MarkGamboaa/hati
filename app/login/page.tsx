@@ -13,7 +13,11 @@ export default function LoginPage() {
       {/* Subtle ₱1,000 royal blue & emerald ambient wash */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_90%_55%_at_50%_0%,rgba(29,95,214,0.18),transparent_65%),radial-gradient(ellipse_70%_50%_at_50%_100%,rgba(16,185,129,0.10),transparent_65%)] dark:bg-[radial-gradient(ellipse_90%_55%_at_50%_0%,rgba(59,130,246,0.22),transparent_65%),radial-gradient(ellipse_70%_50%_at_50%_100%,rgba(16,185,129,0.12),transparent_65%)]"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          backgroundImage:
+            "radial-gradient(ellipse 90% 55% at 50% 0%, color-mix(in srgb, var(--primary) 18%, transparent), transparent 65%), radial-gradient(ellipse 70% 50% at 50% 100%, color-mix(in srgb, var(--positive) 11%, transparent), transparent 65%)",
+        }}
       />
 
       <div className="absolute top-4 left-4 z-10">

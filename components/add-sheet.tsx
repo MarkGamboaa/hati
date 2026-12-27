@@ -9,9 +9,11 @@ import { createExpense, createInstallment, recordSettlement } from "@/app/action
 import { MethodPicker } from "@/components/method-picker";
 import { SplitEditor } from "@/components/split-editor";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { PesoInput } from "@/components/ui/peso-input";
 import { CYCLE_RE, firstCycleForPurchase, ordinal, todayISO } from "@/lib/cycle";
 import { formatPeso, parsePeso, sliceInstallments } from "@/lib/money";
 import { type BillingAccount, type Member, type SplitRule } from "@/lib/types";
@@ -268,9 +270,12 @@ function AddSheetBody({
     <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
           <DrawerHeader className="px-0 pb-3">
             <DrawerTitle>New</DrawerTitle>
+            <DrawerDescription className="sr-only">
+              Add a new shared expense, installment plan, or settlement payment.
+            </DrawerDescription>
           </DrawerHeader>
 
-          <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
+          <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="Entry type">
             {(
               [
                 ["expense", "Expense"],
@@ -281,9 +286,11 @@ function AddSheetBody({
               <button
                 key={id}
                 type="button"
+                role="tab"
+                aria-selected={tab === id}
                 onClick={() => setTab(id)}
                 className={cn(
-                  "h-10 rounded-lg text-sm font-medium transition-colors",
+                  "h-10 rounded-lg text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   tab === id ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -296,58 +303,58 @@ function AddSheetBody({
             <form onSubmit={submitExpense} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="exp-title">What for?</Label>
-                <Input id="exp-title" placeholder="e.g. Groceries, Meralco, GrabFood" className="h-11" {...expenseForm.register("title")} />
+                <Input
+                  id="exp-title"
+                  placeholder="e.g. Groceries, Meralco, GrabFood"
+                  className="h-11"
+                  aria-invalid={!!expenseForm.formState.errors.title}
+                  aria-describedby={expenseForm.formState.errors.title ? "exp-title-error" : undefined}
+                  {...expenseForm.register("title")}
+                />
                 {expenseForm.formState.errors.title && (
-                  <p className="text-xs text-negative">{expenseForm.formState.errors.title.message}</p>
+                  <p id="exp-title-error" role="alert" className="text-xs text-negative">
+                    {expenseForm.formState.errors.title.message}
+                  </p>
                 )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="exp-amount">Amount</Label>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-                    <Input
-                      id="exp-amount"
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="0.00"
-                      className="h-11 pl-7 font-semibold tabular-nums"
-                      {...expenseForm.register("amount")}
-                    />
-                  </div>
+                  <PesoInput
+                    id="exp-amount"
+                    placeholder="0.00"
+                    className="font-semibold"
+                    aria-invalid={!!expenseForm.formState.errors.amount}
+                    aria-describedby={expenseForm.formState.errors.amount ? "exp-amount-error" : undefined}
+                    {...expenseForm.register("amount")}
+                  />
                   {expenseForm.formState.errors.amount && (
-                    <p className="text-xs text-negative">{expenseForm.formState.errors.amount.message}</p>
+                    <p id="exp-amount-error" role="alert" className="text-xs text-negative">
+                      {expenseForm.formState.errors.amount.message}
+                    </p>
                   )}
                 </div>
 
                 <div className="space-y-1.5">
                   <Label htmlFor="exp-payer">Paid by</Label>
-                  <select
-                    id="exp-payer"
-                    className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                    {...expenseForm.register("paid_by_member_id")}
-                  >
+                  <NativeSelect id="exp-payer" {...expenseForm.register("paid_by_member_id")}>
                     {members.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.display_name}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="exp-category">Type</Label>
-                  <select
-                    id="exp-category"
-                    className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                    {...expenseForm.register("category")}
-                  >
+                  <NativeSelect id="exp-category" className="min-w-0" {...expenseForm.register("category")}>
                     <option value="one_off">One-off</option>
                     <option value="recurring">Monthly bill</option>
-                  </select>
+                  </NativeSelect>
                 </div>
                 <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="exp-due">Due date (optional)</Label>
@@ -380,9 +387,18 @@ function AddSheetBody({
             <form onSubmit={submitInstallment} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="inst-title">Item or order name</Label>
-                <Input id="inst-title" placeholder="e.g. Electric fan, Shopee order" className="h-11" {...installmentForm.register("title")} />
+                <Input
+                  id="inst-title"
+                  placeholder="e.g. Electric fan, Shopee order"
+                  className="h-11"
+                  aria-invalid={!!installmentForm.formState.errors.title}
+                  aria-describedby={installmentForm.formState.errors.title ? "inst-title-error" : undefined}
+                  {...installmentForm.register("title")}
+                />
                 {installmentForm.formState.errors.title && (
-                  <p className="text-xs text-negative">{installmentForm.formState.errors.title.message}</p>
+                  <p id="inst-title-error" role="alert" className="text-xs text-negative">
+                    {installmentForm.formState.errors.title.message}
+                  </p>
                 )}
               </div>
 
@@ -393,50 +409,41 @@ function AddSheetBody({
                     <button
                       type="button"
                       onClick={() => installmentForm.setValue("amount_mode", instMode === "total" ? "monthly" : "total")}
-                      className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                      className="rounded text-xs font-medium text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       Use {instMode === "total" ? "monthly" : "total"}
                     </button>
                   </div>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-                    <Input
-                      id="inst-amount"
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="0.00"
-                      className="h-11 pl-7 font-semibold tabular-nums"
-                      {...installmentForm.register("amount")}
-                    />
-                  </div>
+                  <PesoInput
+                    id="inst-amount"
+                    placeholder="0.00"
+                    className="font-semibold"
+                    aria-invalid={!!installmentForm.formState.errors.amount}
+                    aria-describedby={installmentForm.formState.errors.amount ? "inst-amount-error" : undefined}
+                    {...installmentForm.register("amount")}
+                  />
                   {installmentForm.formState.errors.amount && (
-                    <p className="text-xs text-negative">{installmentForm.formState.errors.amount.message}</p>
+                    <p id="inst-amount-error" role="alert" className="text-xs text-negative">
+                      {installmentForm.formState.errors.amount.message}
+                    </p>
                   )}
                 </div>
 
                 <div className="space-y-1.5">
                   <Label htmlFor="inst-fee">Interest / fee</Label>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-                    <Input
-                      id="inst-fee"
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="0.00"
-                      className="h-11 pl-7 tabular-nums"
-                      {...installmentForm.register("fee")}
-                    />
-                  </div>
+                  <PesoInput id="inst-fee" placeholder="0.00" {...installmentForm.register("fee")} />
                 </div>
               </div>
 
               <div className="space-y-1.5">
                 <Label>Installment term</Label>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Installment term">
                   {TERMS.map((t) => (
                     <button
                       key={t}
                       type="button"
+                      role="radio"
+                      aria-checked={instTerm === t}
                       onClick={() => {
                         installmentForm.setValue("term_months", t);
                         if (installmentForm.getValues("already_paid") >= t) {
@@ -444,7 +451,7 @@ function AddSheetBody({
                         }
                       }}
                       className={cn(
-                        "h-11 rounded-xl border text-sm font-medium tabular-nums transition-colors",
+                        "h-11 rounded-xl border text-sm font-medium tabular-nums transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         instTerm === t
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-border bg-card text-muted-foreground hover:text-foreground",
@@ -484,24 +491,20 @@ function AddSheetBody({
               <div className="grid grid-cols-2 gap-3">
                 <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="inst-payer">Paid by</Label>
-                  <select
-                    id="inst-payer"
-                    className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                    {...installmentForm.register("paid_by_member_id")}
-                  >
+                  <NativeSelect id="inst-payer" className="min-w-0" {...installmentForm.register("paid_by_member_id")}>
                     {members.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.display_name}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </div>
                 {accounts.length > 0 && (
                   <div className="min-w-0 space-y-1.5">
                     <Label htmlFor="inst-account">Billing account</Label>
-                    <select
+                    <NativeSelect
                       id="inst-account"
-                      className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                      className="min-w-0"
                       {...installmentForm.register("billing_account_id", {
                         onChange: (e) => {
                           const acct = accounts.find((a) => a.id === e.target.value);
@@ -517,7 +520,7 @@ function AddSheetBody({
                           {a.due_day ? ` (due ${ordinal(a.due_day)})` : ""}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   </div>
                 )}
               </div>
@@ -559,16 +562,18 @@ function AddSheetBody({
 
           {tab === "settle" && (
             <form onSubmit={submitSettle} className="space-y-4">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Payment direction">
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={settleDirection === "paid"}
                   onClick={() => {
                     setSettleDirection("paid");
                     settleForm.setValue("from_member_id", viewer.id);
                     settleForm.setValue("to_member_id", settleCounterparty);
                   }}
                   className={cn(
-                    "h-11 rounded-xl border text-sm font-medium transition-colors",
+                    "h-11 rounded-xl border text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     settleDirection === "paid"
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-card text-muted-foreground hover:text-foreground",
@@ -578,13 +583,15 @@ function AddSheetBody({
                 </button>
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={settleDirection === "received"}
                   onClick={() => {
                     setSettleDirection("received");
                     settleForm.setValue("from_member_id", settleCounterparty);
                     settleForm.setValue("to_member_id", viewer.id);
                   }}
                   className={cn(
-                    "h-11 rounded-xl border text-sm font-medium transition-colors",
+                    "h-11 rounded-xl border text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     settleDirection === "received"
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-card text-muted-foreground hover:text-foreground",
@@ -596,7 +603,7 @@ function AddSheetBody({
 
               <div className="space-y-1.5">
                 <Label htmlFor="add-settle-other">{settleDirection === "paid" ? "Paid to" : "Received from"}</Label>
-                <select
+                <NativeSelect
                   id="add-settle-other"
                   value={settleCounterparty}
                   onChange={(e) => {
@@ -610,31 +617,29 @@ function AddSheetBody({
                       settleForm.setValue("to_member_id", viewer.id);
                     }
                   }}
-                  className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
                 >
                   {otherMembers.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.display_name}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </div>
 
               <div className="space-y-1.5">
                 <Label htmlFor="add-settle-amount">Amount</Label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-base text-muted-foreground">₱</span>
-                  <Input
-                    id="add-settle-amount"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    className="h-12 pl-8 text-lg font-semibold tabular-nums"
-                    {...settleForm.register("amount")}
-                  />
-                </div>
+                <PesoInput
+                  id="add-settle-amount"
+                  placeholder="0.00"
+                  className="h-12 pl-8 text-lg font-semibold"
+                  aria-invalid={!!settleForm.formState.errors.amount}
+                  aria-describedby={settleForm.formState.errors.amount ? "add-settle-amount-error" : undefined}
+                  {...settleForm.register("amount")}
+                />
                 {settleForm.formState.errors.amount && (
-                  <p className="text-xs text-negative">{settleForm.formState.errors.amount.message}</p>
+                  <p id="add-settle-amount-error" role="alert" className="text-xs text-negative">
+                    {settleForm.formState.errors.amount.message}
+                  </p>
                 )}
               </div>
 

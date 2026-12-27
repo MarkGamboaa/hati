@@ -18,9 +18,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { PesoInput } from "@/components/ui/peso-input";
 import { dateInCycle, formatCycle, formatShortDate, todayISO } from "@/lib/cycle";
 import { centavosToInput, formatPeso, parsePeso } from "@/lib/money";
 import type { Expense, Member, RecurringTemplate, SplitRule } from "@/lib/types";
@@ -56,18 +58,13 @@ function DraftAmountRow({ expense }: { expense: Expense }) {
 
   return (
     <form onSubmit={save} className="mt-3 flex items-center gap-2">
-      <div className="relative flex-1">
-        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-        <Input
-          type="text"
-          inputMode="decimal"
-          value={val}
-          onChange={(e) => setVal(e.target.value)}
-          placeholder="Enter bill amount"
-          className="h-11 pl-7 tabular-nums"
-          aria-label={`Amount for ${expense.title}`}
-        />
-      </div>
+      <PesoInput
+        containerClassName="flex-1"
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        placeholder="Enter bill amount"
+        aria-label={`Amount for ${expense.title}`}
+      />
       <Button type="submit" size="default" disabled={pending}>
         {pending ? "Saving…" : "Save"}
       </Button>
@@ -154,48 +151,38 @@ function EditBillForm({
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label htmlFor="edit-bill-amount">Amount</Label>
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-            <Input
-              id="edit-bill-amount"
-              type="text"
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="h-11 pl-7 font-semibold tabular-nums"
-              required
-            />
-          </div>
+          <PesoInput
+            id="edit-bill-amount"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            className="font-semibold"
+            required
+          />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="edit-bill-payer">Paid by</Label>
-          <select
-            id="edit-bill-payer"
-            value={payerId}
-            onChange={(e) => setPayerId(e.target.value)}
-            className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-          >
+          <NativeSelect id="edit-bill-payer" value={payerId} onChange={(e) => setPayerId(e.target.value)}>
             {members.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.display_name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div className="min-w-0 space-y-1.5">
           <Label htmlFor="edit-bill-type">Type</Label>
-          <select
+          <NativeSelect
             id="edit-bill-type"
             value={category}
             onChange={(e) => setCategory(e.target.value as "one_off" | "recurring")}
-            className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+            className="min-w-0"
           >
             <option value="one_off">One-off</option>
             <option value="recurring">Monthly bill</option>
-          </select>
+          </NativeSelect>
         </div>
         <div className="min-w-0 space-y-1.5">
           <Label htmlFor="edit-bill-due">Due date (optional)</Label>
@@ -342,26 +329,35 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
         </div>
       )}
 
-      <div className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1 md:inline-grid md:w-auto md:min-w-88">
+      <div
+        role="tablist"
+        aria-label="Filter bills"
+        className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1 md:inline-grid md:w-auto md:min-w-88"
+      >
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
+            role="tab"
+            aria-selected={filter === t.id}
             onClick={() => setFilter(t.id)}
             className={cn(
-              "h-8 rounded-lg text-xs font-medium transition-colors",
+              "h-9 rounded-lg text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
               filter === t.id ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
             )}
           >
             {t.label}
-            {counts[t.id] > 0 && <span className="ml-1 opacity-55 tabular-nums">{counts[t.id]}</span>}
+            {counts[t.id] > 0 && <span className="ml-1 opacity-60 tabular-nums">{counts[t.id]}</span>}
           </button>
         ))}
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border px-5 py-10 text-center text-xs text-muted-foreground">
-          No bills for {formatCycle(cycle)}
+        <div className="space-y-1.5 rounded-xl border border-dashed border-border px-5 py-10 text-center">
+          <p className="text-sm font-medium text-foreground">No bills for {formatCycle(cycle)}</p>
+          <p className="text-xs text-muted-foreground">
+            Use the New button to add an expense, or set up recurring bills in Settings.
+          </p>
         </div>
       ) : (
         <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
@@ -386,8 +382,8 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                 </div>
 
                 {/* Middle row: Payer + due date + neat non-wrapping split chips */}
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                  <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <p className="text-xs text-muted-foreground">
                       Paid by <span className="text-foreground/90">{payer}</span>
                       {bill.due_date ? ` · Due ${formatShortDate(bill.due_date)}` : ""}
@@ -414,12 +410,20 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                         <>
                           <Button
                             type="button"
-                            variant={bill.status === "paid" ? "secondary" : "outline"}
-                            size="xs"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-pressed={bill.status === "paid"}
+                            aria-label={bill.status === "paid" ? `Mark ${bill.title} as unpaid` : `Mark ${bill.title} as paid`}
+                            title={bill.status === "paid" ? "Mark unpaid" : "Mark paid"}
                             onClick={() => togglePaid(bill)}
+                            className={cn(
+                              "relative size-9 after:absolute after:-inset-1 after:content-['']",
+                              bill.status === "paid"
+                                ? "bg-positive-subtle text-positive hover:bg-positive-subtle/80 hover:text-positive"
+                                : "border border-border text-muted-foreground hover:border-positive/40 hover:bg-positive-subtle hover:text-positive",
+                            )}
                           >
-                            <Check className="size-3.5" />
-                            <span>{bill.status === "paid" ? "Unpay" : "Mark paid"}</span>
+                            <Check className="size-4" aria-hidden="true" />
                           </Button>
                           <Button
                             type="button"
@@ -427,9 +431,9 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                             size="icon-sm"
                             onClick={() => setEditingBill(bill)}
                             aria-label={`Edit ${bill.title}`}
-                            className="size-8 text-muted-foreground hover:text-foreground"
+                            className="relative size-9 text-muted-foreground after:absolute after:-inset-1 after:content-[''] hover:text-foreground"
                           >
-                            <Pencil className="size-3.5" />
+                            <Pencil className="size-3.5" aria-hidden="true" />
                           </Button>
                         </>
                       )}
@@ -440,9 +444,9 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                           size="icon-sm"
                           onClick={() => handleDelete(bill)}
                           aria-label={`Delete ${bill.title}`}
-                          className="size-8 text-muted-foreground hover:text-negative"
+                          className="relative size-9 text-muted-foreground after:absolute after:-inset-1 after:content-[''] hover:text-negative"
                         >
-                          <Trash2 className="size-3.5" />
+                          <Trash2 className="size-3.5" aria-hidden="true" />
                         </Button>
                       )}
                     </div>
@@ -461,6 +465,9 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
           <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
             <DrawerHeader className="px-0">
               <DrawerTitle>Edit bill</DrawerTitle>
+              <DrawerDescription className="sr-only">
+                Update the bill title, amount, payer, due date, or split assignment.
+              </DrawerDescription>
             </DrawerHeader>
             {editingBill && (
               <EditBillForm
@@ -489,7 +496,7 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                 if (confirmDeleteBill) executeDelete(confirmDeleteBill);
                 setConfirmDeleteBill(null);
               }}
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Delete
             </AlertDialogAction>

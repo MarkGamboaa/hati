@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -14,13 +14,25 @@ const MAX_PULL = 86;
  */
 export function PullToRefresh() {
   const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const [pull, setPull] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [minSpinner, setMinSpinner] = useState(false);
 
   const startY = useRef<number | null>(null);
   const pullRef = useRef(0);
   const refreshingRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const refreshing = isPending || minSpinner;
+
+  useEffect(() => {
+    refreshingRef.current = refreshing;
+    if (!refreshing && pullRef.current > 0 && startY.current === null) {
+      pullRef.current = 0;
+      setPull(0);
+    }
+  }, [refreshing]);
 
   useEffect(() => {
     const onTouchStart = (e: TouchEvent) => {
@@ -58,15 +70,16 @@ export function PullToRefresh() {
       setDragging(false);
       if (pullRef.current >= THRESHOLD && !refreshingRef.current) {
         refreshingRef.current = true;
-        setRefreshing(true);
+        setMinSpinner(true);
         setPull(52);
-        router.refresh();
-        window.setTimeout(() => {
-          refreshingRef.current = false;
-          pullRef.current = 0;
-          setRefreshing(false);
-          setPull(0);
-        }, 650);
+        startTransition(() => {
+          router.refresh();
+        });
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => {
+          setMinSpinner(false);
+          timerRef.current = null;
+        }, 450);
       } else {
         pullRef.current = 0;
         setPull(0);
@@ -82,6 +95,10 @@ export function PullToRefresh() {
       window.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("touchend", onTouchEnd);
       window.removeEventListener("touchcancel", onTouchEnd);
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
     };
   }, [router]);
 
@@ -107,7 +124,7 @@ export function PullToRefresh() {
         )}
       >
         <RefreshCw
-          className={cn("size-4", refreshing && "animate-spin")}
+          className={cn("size-4", refreshing && "animate-spin motion-reduce:animate-none")}
           style={!refreshing ? { transform: `rotate(${Math.round(progress * 220)}deg)` } : undefined}
         />
       </div>

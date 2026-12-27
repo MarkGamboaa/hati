@@ -78,9 +78,9 @@ function DrawerContent({
           <DrawerPrimitive.Handle className="hidden h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/30 group-data-[vaul-drawer-direction=bottom]/drawer-content:block" />
           <DrawerPrimitive.Close
             aria-label="Close"
-            className="absolute top-2.5 right-3 inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="absolute top-2 right-2.5 inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors outline-none after:absolute after:-inset-1 after:content-[''] hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <X className="size-4" />
+            <X className="size-4" aria-hidden="true" />
           </DrawerPrimitive.Close>
         </div>
         <div data-vaul-no-drag className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">

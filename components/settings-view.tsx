@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { NavLink } from "@/components/nav-progress";
 import { ChevronRight, LogOut, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -16,10 +16,22 @@ import {
 import { MemberAvatar } from "@/components/member-avatar";
 import { SplitEditor } from "@/components/split-editor";
 import { ThemeSegmented } from "@/components/theme-provider";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { PesoInput } from "@/components/ui/peso-input";
 import { ordinal } from "@/lib/cycle";
 import { centavosToInput, formatPeso, parsePeso } from "@/lib/money";
 import type { AllowedEmail, BillingAccount, Household, Member, RecurringTemplate, SplitRule } from "@/lib/types";
@@ -39,6 +51,14 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
 
   // Household name
   const [homeName, setHomeName] = useState(household.name);
+
+  // Destructive confirmation state
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { type: "member"; id: string; name: string }
+    | { type: "account"; account: BillingAccount }
+    | { type: "template"; id: string; title: string }
+    | null
+  >(null);
 
   // Invite drawer
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -225,7 +245,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
     });
   };
 
-  const memberMap = new Map(members.map((m) => [m.id, m]));
+  const memberMap = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
 
   return (
     <div className="space-y-6">
@@ -256,6 +276,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
           <h2 className="text-xs font-medium text-muted-foreground">Household</h2>
           <form onSubmit={handleSaveHousehold} className="flex gap-2">
             <Input
+              aria-label="Household name"
               value={homeName}
               onChange={(e) => setHomeName(e.target.value)}
               placeholder="Household name"
@@ -311,10 +332,10 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                   size="icon-sm"
                   disabled={pending}
                   aria-label={`Remove ${m.display_name}`}
-                  onClick={() => handleRemoveMember(m.id, m.display_name)}
+                  onClick={() => setConfirmDelete({ type: "member", id: m.id, name: m.display_name })}
                   className="shrink-0 text-muted-foreground hover:text-negative"
                 >
-                  <Trash2 className="size-3.5" />
+                  <Trash2 className="size-3.5" aria-hidden="true" />
                 </Button>
               )}
             </div>
@@ -336,7 +357,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
         </div>
 
         {cycleAccounts.length === 0 ? (
-          <p className="py-2 text-xs text-muted-foreground">None</p>
+          <p className="py-2 text-xs text-muted-foreground">No billing cycles yet. Add a card or SPayLater account to track cut-off dates.</p>
         ) : (
           <div className="divide-y divide-border">
             {cycleAccounts.map((a) => (
@@ -355,7 +376,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                     onClick={() => openEditAccount(a)}
                     aria-label={`Edit ${a.name}`}
                   >
-                    <Pencil className="size-3.5" />
+                    <Pencil className="size-3.5" aria-hidden="true" />
                   </Button>
                   {cycleAccounts.length > 1 && (
                     <Button
@@ -363,11 +384,11 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                       variant="ghost"
                       size="icon-sm"
                       disabled={pending}
-                      onClick={() => handleDeleteBilling(a)}
+                      onClick={() => setConfirmDelete({ type: "account", account: a })}
                       aria-label={`Delete ${a.name}`}
                       className="text-muted-foreground hover:text-negative"
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash2 className="size-3.5" aria-hidden="true" />
                     </Button>
                   )}
                 </div>
@@ -388,7 +409,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
         </div>
 
         {templates.length === 0 ? (
-          <p className="py-2 text-xs text-muted-foreground">None</p>
+          <p className="py-2 text-xs text-muted-foreground">No recurring bills yet. Add monthly utilities or allowances to auto-generate drafts.</p>
         ) : (
           <div className="divide-y divide-border">
             {templates.map((t) => (
@@ -411,18 +432,18 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                     onClick={() => openEditTemplate(t)}
                     aria-label={`Edit ${t.title}`}
                   >
-                    <Pencil className="size-3.5" />
+                    <Pencil className="size-3.5" aria-hidden="true" />
                   </Button>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-sm"
                     disabled={pending}
-                    onClick={() => handleDeleteTemplate(t.id)}
+                    onClick={() => setConfirmDelete({ type: "template", id: t.id, title: t.title })}
                     aria-label={`Delete ${t.title}`}
                     className="text-muted-foreground hover:text-negative"
                   >
-                    <Trash2 className="size-3.5" />
+                    <Trash2 className="size-3.5" aria-hidden="true" />
                   </Button>
                 </div>
               </div>
@@ -453,6 +474,9 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
           <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
             <DrawerHeader className="px-0">
               <DrawerTitle>Add member</DrawerTitle>
+              <DrawerDescription className="sr-only">
+                Invite a household member using their Google email address.
+              </DrawerDescription>
             </DrawerHeader>
 
             <form onSubmit={handleInvite} className="space-y-4 pt-2">
@@ -470,15 +494,14 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="invite-role">Role</Label>
-                  <select
+                  <NativeSelect
                     id="invite-role"
                     value={inviteRole}
                     onChange={(e) => setInviteRole(e.target.value as "member" | "owner")}
-                    className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
                   >
                     <option value="member">Member</option>
                     <option value="owner">Owner</option>
-                  </select>
+                  </NativeSelect>
                 </div>
               </div>
               <div className="space-y-1.5">
@@ -507,6 +530,9 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
           <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
             <DrawerHeader className="px-0">
               <DrawerTitle>{acctId ? "Edit billing cycle" : "New billing cycle"}</DrawerTitle>
+              <DrawerDescription className="sr-only">
+                Configure the account name, statement cut-off day, and monthly due day.
+              </DrawerDescription>
             </DrawerHeader>
 
             <form onSubmit={handleSaveBilling} className="space-y-4 pt-2">
@@ -563,14 +589,19 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
           <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
             <DrawerHeader className="px-0">
               <DrawerTitle>{tplId ? "Edit recurring" : "New recurring"}</DrawerTitle>
+              <DrawerDescription className="sr-only">
+                Configure a recurring shared bill or allowance template.
+              </DrawerDescription>
             </DrawerHeader>
 
             <form onSubmit={handleSaveTemplate} className="space-y-4 pt-2">
-              <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="Template type">
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={tplMode === "bill"}
                   onClick={() => setTplMode("bill")}
-                  className={`h-9 rounded-lg text-xs font-medium transition-colors ${
+                  className={`h-9 rounded-lg text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     tplMode === "bill" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -578,11 +609,13 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={tplMode === "allowance"}
                   onClick={() => {
                     setTplMode("allowance");
                     if (!tplTitle.trim()) setTplTitle("Allowance");
                   }}
-                  className={`h-9 rounded-lg text-xs font-medium transition-colors ${
+                  className={`h-9 rounded-lg text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     tplMode === "allowance" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -607,33 +640,23 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="tpl-from">From</Label>
-                      <select
-                        id="tpl-from"
-                        value={tplAllowanceFrom}
-                        onChange={(e) => setTplAllowanceFrom(e.target.value)}
-                        className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                      >
+                      <NativeSelect id="tpl-from" value={tplAllowanceFrom} onChange={(e) => setTplAllowanceFrom(e.target.value)}>
                         {members.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.display_name}
                           </option>
                         ))}
-                      </select>
+                      </NativeSelect>
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="tpl-to">To</Label>
-                      <select
-                        id="tpl-to"
-                        value={tplAllowanceTo}
-                        onChange={(e) => setTplAllowanceTo(e.target.value)}
-                        className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                      >
+                      <NativeSelect id="tpl-to" value={tplAllowanceTo} onChange={(e) => setTplAllowanceTo(e.target.value)}>
                         {members.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.display_name}
                           </option>
                         ))}
-                      </select>
+                      </NativeSelect>
                     </div>
                   </div>
 
@@ -666,18 +689,12 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="tpl-amount">Amount</Label>
-                      <div className="relative">
-                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-                        <Input
-                          id="tpl-amount"
-                          type="text"
-                          inputMode="decimal"
-                          value={tplAmount}
-                          onChange={(e) => setTplAmount(e.target.value)}
-                          placeholder="2500"
-                          className="h-11 pl-7 tabular-nums"
-                        />
-                      </div>
+                      <PesoInput
+                        id="tpl-amount"
+                        value={tplAmount}
+                        onChange={(e) => setTplAmount(e.target.value)}
+                        placeholder="2500"
+                      />
                     </div>
                   </div>
                 </>
@@ -686,18 +703,13 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="tpl-payer">Default payer</Label>
-                      <select
-                        id="tpl-payer"
-                        value={tplPayer}
-                        onChange={(e) => setTplPayer(e.target.value)}
-                        className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-                      >
+                      <NativeSelect id="tpl-payer" value={tplPayer} onChange={(e) => setTplPayer(e.target.value)}>
                         {members.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.display_name}
                           </option>
                         ))}
-                      </select>
+                      </NativeSelect>
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="tpl-day">Typical due day</Label>
@@ -716,23 +728,18 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
 
                   <div className="space-y-1.5">
                     <Label htmlFor="tpl-amount">Fixed amount (leave blank for variable bills)</Label>
-                    <div className="relative">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-                      <Input
-                        id="tpl-amount"
-                        type="text"
-                        inputMode="decimal"
-                        value={tplAmount}
-                        onChange={(e) => setTplAmount(e.target.value)}
-                        placeholder="Optional (e.g. 1499.00)"
-                        className="h-11 pl-7 tabular-nums"
-                      />
-                    </div>
+                    <PesoInput
+                      id="tpl-amount"
+                      value={tplAmount}
+                      onChange={(e) => setTplAmount(e.target.value)}
+                      placeholder="Optional (e.g. 1499.00)"
+                    />
                   </div>
 
                   <div className="space-y-1.5">
                     <Label>Default split</Label>
                     <SplitEditor
+                      key={tplId ?? "new"}
                       members={members}
                       totalCentavos={parsePeso(tplAmount) ?? 0}
                       value={tplSplit}
@@ -750,6 +757,49 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
           </div>
         </DrawerContent>
       </Drawer>
+
+      <AlertDialog open={confirmDelete !== null} onOpenChange={(open) => !open && setConfirmDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmDelete?.type === "member"
+                ? `Remove ${confirmDelete.name}?`
+                : confirmDelete?.type === "account"
+                  ? `Remove ${confirmDelete.account.name}?`
+                  : confirmDelete?.type === "template"
+                    ? `Delete ${confirmDelete.title}?`
+                    : "Confirm removal"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDelete?.type === "member"
+                ? "They will lose access to this household. Existing shared expenses remain in history."
+                : confirmDelete?.type === "account"
+                  ? "This billing cycle will be removed from future installment forms."
+                  : confirmDelete?.type === "template"
+                    ? "Future months will no longer auto-generate drafts for this recurring bill."
+                    : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmDelete?.type === "member") {
+                  handleRemoveMember(confirmDelete.id, confirmDelete.name);
+                } else if (confirmDelete?.type === "account") {
+                  handleDeleteBilling(confirmDelete.account);
+                } else if (confirmDelete?.type === "template") {
+                  handleDeleteTemplate(confirmDelete.id);
+                }
+                setConfirmDelete(null);
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

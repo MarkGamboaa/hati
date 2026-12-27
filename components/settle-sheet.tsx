@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -8,9 +8,10 @@ import { toast } from "sonner";
 import { recordSettlement } from "@/app/actions";
 import { MethodPicker } from "@/components/method-picker";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PesoInput } from "@/components/ui/peso-input";
 import { centavosToInput, formatPeso, parsePeso, sumCentavos, type Centavos } from "@/lib/money";
 import { type BillingAccount, type Expense, type Member, type SettlementMethod } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -58,7 +59,26 @@ type Props = {
   }) => void;
 };
 
-export function SettleSheet({ open, onOpenChange, cycle, members, accounts = [], expenses, preset, onOptimisticSubmit }: Props) {
+export function SettleSheet({ open, onOpenChange, ...rest }: Props) {
+  const bodyKey = `${rest.preset?.fromMemberId ?? ""}:${rest.preset?.toMemberId ?? ""}:${rest.preset?.amountCentavos ?? 0}`;
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange}>
+      <DrawerContent>
+        {open && <SettleSheetBody key={bodyKey} {...rest} onClose={() => onOpenChange(false)} />}
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+function SettleSheetBody({
+  cycle,
+  members,
+  accounts = [],
+  expenses,
+  preset,
+  onOptimisticSubmit,
+  onClose,
+}: Omit<Props, "open" | "onOpenChange"> & { onClose: () => void }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pending, startTransition] = useTransition();
   const form = useForm<FormValues>({
@@ -71,17 +91,6 @@ export function SettleSheet({ open, onOpenChange, cycle, members, accounts = [],
       note: "",
     },
   });
-
-  useEffect(() => {
-    if (!open) return;
-    form.reset({
-      from_member_id: preset?.fromMemberId ?? members[1]?.id ?? members[0]?.id ?? "",
-      to_member_id: preset?.toMemberId ?? members[0]?.id ?? "",
-      amount: preset && preset.amountCentavos > 0 ? centavosToInput(preset.amountCentavos) : "",
-      method: "MariBank",
-      note: "",
-    });
-  }, [open, preset, members, form]);
 
   const method = useWatch({ control: form.control, name: "method" });
   const fromId = useWatch({ control: form.control, name: "from_member_id" });
@@ -195,8 +204,7 @@ export function SettleSheet({ open, onOpenChange, cycle, members, accounts = [],
     };
 
     // Close immediately and update the UI optimistically; sync to Supabase in the background.
-    setSelectedIds([]);
-    onOpenChange(false);
+    onClose();
     toast.success(`Recorded ${formatPeso(amountCentavos)} via ${values.method}`);
 
     if (onOptimisticSubmit) {
@@ -211,127 +219,128 @@ export function SettleSheet({ open, onOpenChange, cycle, members, accounts = [],
   });
 
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
-        <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
-          <DrawerHeader className="px-0">
-            <DrawerTitle>Settle</DrawerTitle>
-          </DrawerHeader>
+    <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
+      <DrawerHeader className="px-0">
+        <DrawerTitle>Settle</DrawerTitle>
+        <DrawerDescription className="sr-only">
+          Record a settlement payment between household members.
+        </DrawerDescription>
+      </DrawerHeader>
 
-          <form onSubmit={onSubmit} className="space-y-4 pt-2">
-            <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
-              <div className="min-w-0">
-                <p className="text-[11px] text-muted-foreground">From</p>
-                <p className="truncate font-semibold text-foreground">
-                  {members.find((m) => m.id === fromId)?.display_name ?? "Member"}
-                </p>
-              </div>
-              <span className="text-muted-foreground">→</span>
-              <div className="min-w-0 text-right">
-                <p className="text-[11px] text-muted-foreground">To</p>
-                <p className="truncate font-semibold text-foreground">
-                  {members.find((m) => m.id === toId)?.display_name ?? "Member"}
-                </p>
-              </div>
-            </div>
+      <form onSubmit={onSubmit} className="space-y-4 pt-2">
+        <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
+          <div className="min-w-0">
+            <p className="text-[11px] text-muted-foreground">From</p>
+            <p className="truncate font-semibold text-foreground">
+              {members.find((m) => m.id === fromId)?.display_name ?? "Member"}
+            </p>
+          </div>
+          <span aria-hidden="true" className="text-muted-foreground">
+            →
+          </span>
+          <div className="min-w-0 text-right">
+            <p className="text-[11px] text-muted-foreground">To</p>
+            <p className="truncate font-semibold text-foreground">
+              {members.find((m) => m.id === toId)?.display_name ?? "Member"}
+            </p>
+          </div>
+        </div>
 
-            {payableItems.length > 0 && (
-              <div className="space-y-1.5">
-                <Label>Paying for</Label>
-                <div className="flex flex-wrap gap-2">
+        {payableItems.length > 0 && (
+          <div className="space-y-1.5">
+            <Label>Paying for</Label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                aria-pressed={activeSelectedIds.length === 0}
+                onClick={selectFullBalance}
+                className={cn(
+                  "inline-flex h-10 items-center rounded-xl border px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  activeSelectedIds.length === 0
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Full balance
+              </button>
+              {quickGroups.map((g) => {
+                const active = g.ids.every((id) => activeSelectedIds.includes(id));
+                return (
                   <button
+                    key={g.key}
                     type="button"
-                    onClick={selectFullBalance}
+                    aria-pressed={active}
+                    onClick={() => toggleGroup(g.ids)}
                     className={cn(
-                      "inline-flex h-10 items-center rounded-xl border px-3 text-xs font-medium transition-colors",
-                      activeSelectedIds.length === 0
+                      "inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-card text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Full balance
+                    <span>{g.label}</span>
+                    <span className="tabular-nums opacity-80">{formatPeso(g.total)}</span>
                   </button>
-                  {quickGroups.map((g) => {
-                    const active = g.ids.every((id) => activeSelectedIds.includes(id));
-                    return (
-                      <button
-                        key={g.key}
-                        type="button"
-                        onClick={() => toggleGroup(g.ids)}
-                        className={cn(
-                          "inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
-                          active
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border bg-card text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        <span>{g.label}</span>
-                        <span className="tabular-nums opacity-75">{formatPeso(g.total)}</span>
-                      </button>
-                    );
-                  })}
-                  {payableItems.map((item) => {
-                    const active = activeSelectedIds.includes(item.id);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => toggleItem(item)}
-                        className={cn(
-                          "inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
-                          active
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border bg-card text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        <span>{item.title}</span>
-                        <span className="tabular-nums opacity-75">{formatPeso(item.share)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <Label htmlFor="settle-amount">Amount</Label>
-              <div className="relative">
-                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-medium text-muted-foreground">
-                  ₱
-                </span>
-                <Input
-                  id="settle-amount"
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="0.00"
-                  className="h-12 pl-8 text-lg font-semibold tabular-nums"
-                  {...form.register("amount")}
-                />
-              </div>
-              {form.formState.errors.amount && (
-                <p className="text-xs text-negative">{form.formState.errors.amount.message}</p>
-              )}
+                );
+              })}
+              {payableItems.map((item) => {
+                const active = activeSelectedIds.includes(item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleItem(item)}
+                    className={cn(
+                      "inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <span>{item.title}</span>
+                    <span className="tabular-nums opacity-80">{formatPeso(item.share)}</span>
+                  </button>
+                );
+              })}
             </div>
+          </div>
+        )}
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label>Method</Label>
-                <span className="text-xs font-medium text-muted-foreground">{method}</span>
-              </div>
-              <MethodPicker value={method} onChange={(m) => form.setValue("method", m)} />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="settle-note">Note (optional)</Label>
-              <Input id="settle-note" placeholder="e.g. GCash ref #1234" className="h-11" {...form.register("note")} />
-            </div>
-
-            <Button type="submit" size="lg" className="w-full" disabled={pending}>
-              {pending ? "Saving…" : "Save payment"}
-            </Button>
-          </form>
+        <div className="space-y-1.5">
+          <Label htmlFor="settle-amount">Amount</Label>
+          <PesoInput
+            id="settle-amount"
+            placeholder="0.00"
+            className="h-12 pl-8 text-lg font-semibold"
+            aria-invalid={!!form.formState.errors.amount}
+            aria-describedby={form.formState.errors.amount ? "settle-amount-error" : undefined}
+            {...form.register("amount")}
+          />
+          {form.formState.errors.amount && (
+            <p id="settle-amount-error" role="alert" className="text-xs text-negative">
+              {form.formState.errors.amount.message}
+            </p>
+          )}
         </div>
-      </DrawerContent>
-    </Drawer>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <Label>Method</Label>
+            <span className="text-xs font-medium text-muted-foreground">{method}</span>
+          </div>
+          <MethodPicker value={method} onChange={(m) => form.setValue("method", m)} />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="settle-note">Note (optional)</Label>
+          <Input id="settle-note" placeholder="e.g. GCash ref #1234" className="h-11" {...form.register("note")} />
+        </div>
+
+        <Button type="submit" size="lg" className="w-full" disabled={pending}>
+          {pending ? "Saving…" : "Save payment"}
+        </Button>
+      </form>
+    </div>
   );
 }

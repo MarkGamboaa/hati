@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { motion } from "motion/react";
 import { HatiLogo } from "@/components/hati-logo";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -43,15 +42,13 @@ export function LoginCard() {
         : null);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease: "easeOut" }}
-      className="w-full space-y-6"
-    >
-      <div className="space-y-3 text-center">
+    <div className="w-full space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none">
+      <div className="space-y-2.5 text-center">
         <HatiLogo className="mx-auto size-16 rounded-2xl shadow-lg shadow-primary/20" />
-        <h1 className="text-3xl font-semibold tracking-tight text-foreground">Hati</h1>
+        <div className="space-y-1">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">Hati</h1>
+          <p className="text-sm text-muted-foreground">Simple shared bills &amp; installments for home.</p>
+        </div>
       </div>
 
       {errorMessage && (
@@ -92,6 +89,6 @@ export function LoginCard() {
         </span>
         <span>{loading ? "Opening Google…" : "Continue with Google"}</span>
       </Button>
-    </motion.div>
+    </div>
   );
 }

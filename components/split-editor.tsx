@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
+import { PesoInput } from "@/components/ui/peso-input";
 import { formatPeso, parsePeso, type Centavos } from "@/lib/money";
 import { resolveSplits } from "@/lib/split";
 import type { Member, SplitMode, SplitRule } from "@/lib/types";
@@ -23,8 +24,20 @@ const MODES: { id: SplitMode; label: string }[] = [
   { id: "percent", label: "Percent" },
 ];
 
+function buildExactDrafts(members: Member[], shares: SplitRule["shares"]): Record<string, string> {
+  const drafts: Record<string, string> = {};
+  for (const m of members) {
+    const val = shares.find((s) => s.member_id === m.id)?.value ?? 0;
+    drafts[m.id] = val ? (val / 100).toFixed(2) : "";
+  }
+  return drafts;
+}
+
 export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTotal = false }: Props) {
   const memberIds = useMemo(() => members.map((m) => m.id), [members]);
+  const [exactDrafts, setExactDrafts] = useState<Record<string, string>>(() =>
+    buildExactDrafts(members, value.shares),
+  );
 
   const setMode = (mode: SplitMode) => {
     if (mode === value.mode) return;
@@ -44,10 +57,9 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
     } else {
       const per = totalCentavos > 0 && members.length > 0 ? Math.floor(totalCentavos / members.length) : 0;
       const rem = totalCentavos > 0 && members.length > 0 ? totalCentavos - per * members.length : 0;
-      onChange({
-        mode: "exact",
-        shares: members.map((m, i) => ({ member_id: m.id, value: per + (i === 0 ? rem : 0) })),
-      });
+      const nextShares = members.map((m, i) => ({ member_id: m.id, value: per + (i === 0 ? rem : 0) }));
+      setExactDrafts(buildExactDrafts(members, nextShares));
+      onChange({ mode: "exact", shares: nextShares });
     }
   };
 
@@ -82,14 +94,16 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1">
+      <div className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="Split mode">
         {MODES.map((m) => (
           <button
             key={m.id}
             type="button"
+            role="tab"
+            aria-selected={value.mode === m.id}
             onClick={() => setMode(m.id)}
             className={cn(
-              "h-9 rounded-lg text-xs font-medium transition-colors",
+              "h-9 rounded-lg text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
               value.mode === m.id ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -107,9 +121,10 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
               <button
                 key={m.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => toggleEqualMember(m.id)}
                 className={cn(
-                  "flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors",
+                  "flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-border bg-card text-muted-foreground hover:text-foreground",
@@ -117,7 +132,7 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
               >
                 <span>{m.display_name}</span>
                 {active && totalCentavos > 0 && share !== undefined && (
-                  <span className="tabular-nums text-xs opacity-75">{formatPeso(share)}</span>
+                  <span className="tabular-nums text-xs opacity-80">{formatPeso(share)}</span>
                 )}
               </button>
             );
@@ -126,16 +141,18 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
       )}
 
       {value.mode === "full" && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Member paying full amount">
           {members.map((m) => {
             const active = value.shares[0]?.member_id === m.id;
             return (
               <button
                 key={m.id}
                 type="button"
+                role="radio"
+                aria-checked={active}
                 onClick={() => onChange({ mode: "full", shares: [{ member_id: m.id }] })}
                 className={cn(
-                  "min-h-11 rounded-xl border px-4 py-2 text-sm font-medium transition-colors",
+                  "min-h-11 rounded-xl border px-4 py-2 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-border bg-card text-muted-foreground hover:text-foreground",
@@ -151,24 +168,23 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
       {value.mode === "exact" && (
         <div className="space-y-2">
           {members.map((m) => {
-            const current = value.shares.find((s) => s.member_id === m.id)?.value ?? 0;
+            const draft = exactDrafts[m.id] ?? "";
             return (
               <div key={m.id} className="flex items-center justify-between gap-3">
                 <span className="text-sm font-medium text-foreground">{m.display_name}</span>
-                <div className="relative w-36">
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-                  <Input
-                    type="text"
-                    inputMode="decimal"
-                    defaultValue={current ? (current / 100).toFixed(2) : ""}
-                    placeholder="0.00"
-                    className="h-11 pl-7 text-right tabular-nums"
-                    onChange={(e) => {
-                      const parsed = parsePeso(e.target.value);
-                      setShareValue(m.id, parsed && parsed > 0 ? parsed : 0);
-                    }}
-                  />
-                </div>
+                <PesoInput
+                  containerClassName="w-36"
+                  aria-label={`${m.display_name} exact share in pesos`}
+                  value={draft}
+                  placeholder="0.00"
+                  className="text-right"
+                  onChange={(e) => {
+                    const nextStr = e.target.value;
+                    setExactDrafts((prev) => ({ ...prev, [m.id]: nextStr }));
+                    const parsed = parsePeso(nextStr);
+                    setShareValue(m.id, parsed && parsed > 0 ? parsed : 0);
+                  }}
+                />
               </div>
             );
           })}
@@ -195,6 +211,7 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
                     min={0}
                     max={100}
                     step="0.5"
+                    aria-label={`${m.display_name} percentage share`}
                     value={bps / 100}
                     className="h-11 pr-7 text-right tabular-nums"
                     onChange={(e) => {
@@ -202,7 +219,12 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
                       setShareValue(m.id, Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : 0);
                     }}
                   />
-                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">%</span>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground"
+                  >
+                    %
+                  </span>
                 </div>
               </div>
             );
@@ -210,7 +232,11 @@ export function SplitEditor({ members, totalCentavos, value, onChange, allowNoTo
         </div>
       )}
 
-      {!preview.ok && totalCentavos > 0 && <p className="text-xs text-negative">{preview.error}</p>}
+      {!preview.ok && totalCentavos > 0 && (
+        <p role="alert" className="text-xs text-negative">
+          {preview.error}
+        </p>
+      )}
     </div>
   );
 }

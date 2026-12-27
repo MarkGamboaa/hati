@@ -7,14 +7,27 @@ import { deleteInstallmentPlan, setExpenseStatus, setInstallmentPaidCount, updat
 import { MonthSwitcher } from "@/components/month-switcher";
 import { SplitEditor } from "@/components/split-editor";
 import { StatusBadge } from "@/components/status-badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { PesoInput } from "@/components/ui/peso-input";
 import { Progress } from "@/components/ui/progress";
 import { compareCycles, dateInCycle, formatCycle, formatShortDate, ordinal, todayISO } from "@/lib/cycle";
 import { centavosToInput, formatPeso, parsePeso, sliceInstallments, sumCentavos } from "@/lib/money";
 import type { BillingAccount, Expense, InstallmentPlan, Member, SplitRule } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 type Props = {
   cycle: string;
@@ -91,68 +104,47 @@ function EditInstallmentForm({
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label htmlFor="edit-inst-price">Total price</Label>
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-            <Input
-              id="edit-inst-price"
-              type="text"
-              inputMode="decimal"
-              value={principal}
-              onChange={(e) => setPrincipal(e.target.value)}
-              className="h-11 pl-7 font-semibold tabular-nums"
-              required
-            />
-          </div>
+          <PesoInput
+            id="edit-inst-price"
+            value={principal}
+            onChange={(e) => setPrincipal(e.target.value)}
+            className="font-semibold"
+            required
+          />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="edit-inst-fee">Interest / fee</Label>
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₱</span>
-            <Input
-              id="edit-inst-fee"
-              type="text"
-              inputMode="decimal"
-              value={fee}
-              onChange={(e) => setFee(e.target.value)}
-              placeholder="0.00"
-              className="h-11 pl-7 tabular-nums"
-            />
-          </div>
+          <PesoInput
+            id="edit-inst-fee"
+            value={fee}
+            onChange={(e) => setFee(e.target.value)}
+            placeholder="0.00"
+          />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label htmlFor="edit-inst-payer">Paid by</Label>
-          <select
-            id="edit-inst-payer"
-            value={payerId}
-            onChange={(e) => setPayerId(e.target.value)}
-            className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-          >
+          <NativeSelect id="edit-inst-payer" value={payerId} onChange={(e) => setPayerId(e.target.value)}>
             {members.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.display_name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
         {accounts.length > 0 && (
           <div className="space-y-1.5">
             <Label htmlFor="edit-inst-account">Billing account</Label>
-            <select
-              id="edit-inst-account"
-              value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
-            >
+            <NativeSelect id="edit-inst-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
                   {a.due_day ? ` (due ${ordinal(a.due_day)})` : ""}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
         )}
       </div>
@@ -172,6 +164,7 @@ function EditInstallmentForm({
 export function InstallmentsView({ cycle, viewer, members, accounts, plans, slices }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingPlan, setEditingPlan] = useState<InstallmentPlan | null>(null);
+  const [confirmDeletePlan, setConfirmDeletePlan] = useState<InstallmentPlan | null>(null);
   const [, startTransition] = useTransition();
   const today = todayISO();
 
@@ -311,8 +304,11 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
       </section>
 
       {activePlans.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border px-5 py-10 text-center text-xs text-muted-foreground">
-          No active installments
+        <div className="space-y-1.5 rounded-xl border border-dashed border-border px-5 py-10 text-center">
+          <p className="text-sm font-medium text-foreground">No active installments</p>
+          <p className="text-xs text-muted-foreground">
+            Tap New to track a multi-month SPayLater or credit card installment plan.
+          </p>
         </div>
       ) : (
         <section className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
@@ -391,10 +387,10 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                           type="button"
                           disabled={paidCount <= 0}
                           onClick={() => changePaidCount(plan, paidCount - 1)}
-                          aria-label="Decrease paid months"
-                          className="inline-flex size-6 items-center justify-center rounded-md border border-border bg-muted/60 text-foreground transition-colors hover:bg-muted disabled:opacity-35"
+                          aria-label={`Decrease paid months for ${plan.title}`}
+                          className="relative inline-flex size-7 items-center justify-center rounded-md border border-border bg-muted/60 text-foreground transition-colors outline-none after:absolute after:-inset-1.5 after:content-[''] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
                         >
-                          <Minus className="size-3" />
+                          <Minus className="size-3" aria-hidden="true" />
                         </button>
                       )}
                       <span className="font-medium tabular-nums text-foreground">
@@ -405,10 +401,10 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                           type="button"
                           disabled={paidCount >= plan.term_months}
                           onClick={() => changePaidCount(plan, paidCount + 1)}
-                          aria-label="Increase paid months"
-                          className="inline-flex size-6 items-center justify-center rounded-md border border-border bg-muted/60 text-foreground transition-colors hover:bg-muted disabled:opacity-35"
+                          aria-label={`Increase paid months for ${plan.title}`}
+                          className="relative inline-flex size-7 items-center justify-center rounded-md border border-border bg-muted/60 text-foreground transition-colors outline-none after:absolute after:-inset-1.5 after:content-[''] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
                         >
-                          <Plus className="size-3" />
+                          <Plus className="size-3" aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -421,27 +417,42 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                 <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2.5">
                   <button
                     type="button"
+                    aria-expanded={isExpanded}
                     onClick={() => setExpandedId(isExpanded ? null : plan.id)}
-                    className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                    className="inline-flex min-h-9 items-center gap-1 rounded-md px-1 -ml-1 text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span>
                       {currentSlice
                         ? `${formatCycle(cycle)} (${currentSlice.installment_no}/${currentSlice.installment_total})`
                         : "Schedule"}
                     </span>
-                    <ChevronDown className={`size-3.5 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`size-3.5 transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                    />
                   </button>
                   <div className="flex items-center gap-1">
                     {currentSlice && canToggle && (
                       <Button
                         type="button"
-                        variant={currentSlice.status === "paid" ? "secondary" : "outline"}
-                        size="xs"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-pressed={currentSlice.status === "paid"}
+                        aria-label={
+                          currentSlice.status === "paid"
+                            ? `Mark ${plan.title} for ${formatCycle(cycle)} as unpaid`
+                            : `Mark ${plan.title} for ${formatCycle(cycle)} as paid`
+                        }
+                        title={currentSlice.status === "paid" ? "Mark unpaid" : "Mark paid"}
                         onClick={() => toggleSlice(currentSlice)}
-                        className="h-8 px-2.5"
+                        className={cn(
+                          "relative size-9 after:absolute after:-inset-1 after:content-['']",
+                          currentSlice.status === "paid"
+                            ? "bg-positive-subtle text-positive hover:bg-positive-subtle/80 hover:text-positive"
+                            : "border border-border text-muted-foreground hover:border-positive/40 hover:bg-positive-subtle hover:text-positive",
+                        )}
                       >
-                        <Check className="size-3.5" />
-                        <span>{currentSlice.status === "paid" ? "Paid" : "Mark paid"}</span>
+                        <Check className="size-4" aria-hidden="true" />
                       </Button>
                     )}
                     {canManage && (
@@ -451,9 +462,9 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                         size="icon-sm"
                         onClick={() => setEditingPlan(plan)}
                         aria-label={`Edit ${plan.title}`}
-                        className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                        className="relative size-9 text-muted-foreground after:absolute after:-inset-1 after:content-[''] hover:text-foreground"
                       >
-                        <Pencil className="size-3.5" />
+                        <Pencil className="size-3.5" aria-hidden="true" />
                       </Button>
                     )}
                     {canDelete && (
@@ -461,11 +472,11 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        onClick={() => handleDeletePlan(plan)}
+                        onClick={() => setConfirmDeletePlan(plan)}
                         aria-label={`Delete ${plan.title}`}
-                        className="h-8 w-8 text-muted-foreground hover:text-negative"
+                        className="relative size-9 text-muted-foreground after:absolute after:-inset-1 after:content-[''] hover:text-negative"
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash2 className="size-3.5" aria-hidden="true" />
                       </Button>
                     )}
                   </div>
@@ -493,7 +504,7 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                               variant={s.status === "paid" ? "secondary" : "outline"}
                               size="xs"
                               onClick={() => toggleSlice(s)}
-                              className="h-7 px-2 text-[11px]"
+                              className="h-8 px-2.5 text-[11px]"
                             >
                               {s.status === "paid" ? "Paid" : "Unpaid"}
                             </Button>
@@ -515,7 +526,7 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
       {completedPlans.length > 0 && (
         <section className="space-y-2.5 pt-2">
           <h2 className="text-xs font-medium text-muted-foreground">Completed ({completedPlans.length})</h2>
-          <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card/70">
+          <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/70">
             {completedPlans.map(({ plan, total, assigneeLabel }) => (
               <div key={plan.id} className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
@@ -536,6 +547,9 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
           <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
             <DrawerHeader className="px-0">
               <DrawerTitle>Edit installment</DrawerTitle>
+              <DrawerDescription className="sr-only">
+                Update the installment title, price, fee, payer, billing account, or split.
+              </DrawerDescription>
             </DrawerHeader>
             {editingPlan && (
               <EditInstallmentForm
@@ -549,6 +563,31 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
           </div>
         </DrawerContent>
       </Drawer>
+
+      <AlertDialog open={confirmDeletePlan !== null} onOpenChange={(open) => !open && setConfirmDeletePlan(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete installment plan?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDeletePlan
+                ? `This will permanently delete "${confirmDeletePlan.title}" and all ${confirmDeletePlan.term_months} monthly slices.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmDeletePlan) handleDeletePlan(confirmDeletePlan);
+                setConfirmDeletePlan(null);
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Delete plan
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

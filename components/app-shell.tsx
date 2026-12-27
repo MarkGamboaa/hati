@@ -1,13 +1,12 @@
 "use client";
 
-import { useState, type MouseEvent, type ReactNode } from "react";
-import Link from "next/link";
+import { useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { CalendarClock, Home, Plus, Receipt, Settings } from "lucide-react";
 import { AddSheet, type AddSheetTab } from "@/components/add-sheet";
 import { HatiLogo } from "@/components/hati-logo";
 import { MemberAvatar } from "@/components/member-avatar";
-import { useNavTransition } from "@/components/nav-progress";
+import { NavLink, useNavTransition } from "@/components/nav-progress";
 import { ContentSkeleton } from "@/components/page-skeleton";
 import { PullToRefresh } from "@/components/pull-to-refresh";
 import { ThemeQuickToggle } from "@/components/theme-provider";
@@ -26,18 +25,12 @@ type Props = {
 
 export function AppShell({ cycle, viewer, members, accounts, children }: Props) {
   const pathname = usePathname();
-  const { activeTarget, isRouteChange, isMonthChange, navigate } = useNavTransition();
+  const { activeTarget, isRouteChange, isMonthChange } = useNavTransition();
   const [addOpen, setAddOpen] = useState(false);
   const [defaultTab, setDefaultTab] = useState<AddSheetTab>("expense");
   const activePathname = activeTarget?.pathname ?? pathname;
   const activeCycle = activeTarget?.cycle ?? cycle ?? currentCycle();
   const suffix = cycle || activeTarget?.cycle ? `?m=${activeCycle}` : "";
-
-  const go = (href: string) => (e: MouseEvent<HTMLAnchorElement>) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-    e.preventDefault();
-    navigate(href);
-  };
 
   const openAdd = () => {
     setDefaultTab(activePathname.startsWith("/installments") ? "installment" : "expense");
@@ -52,27 +45,32 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
   ];
 
   const mobileNavItem = ({ href, label, Icon, active }: (typeof links)[number]) => (
-    <Link
+    <NavLink
       key={label}
       href={href}
-      prefetch={true}
-      onClick={go(href)}
+      aria-current={active ? "page" : undefined}
       className={cn(
-        "flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
+        "flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active ? "text-primary" : "text-muted-foreground hover:text-foreground",
       )}
     >
-      <Icon className="size-5" strokeWidth={active ? 2.2 : 1.75} />
+      <Icon className="size-5" strokeWidth={active ? 2.2 : 1.75} aria-hidden="true" />
       <span>{label}</span>
-    </Link>
+    </NavLink>
   );
 
   return (
     <div className="min-h-dvh bg-background md:flex">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2.5 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+      >
+        Skip to content
+      </a>
       <PullToRefresh />
-      {/* Desktop Sidebar (Mercury-inspired calm monochrome rail) */}
+      {/* Desktop Sidebar */}
       <aside
-        aria-label="Sidebar navigation"
+        aria-label="Sidebar"
         className="hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-56 md:flex-col md:border-r md:border-border md:bg-card"
       >
         <div className="flex items-center justify-between px-5 pt-6 pb-5">
@@ -85,37 +83,35 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
 
         <div className="px-3.5 pb-4">
           <Button type="button" onClick={openAdd} size="sm" className="h-10 w-full justify-center rounded-lg">
-            <Plus className="size-4" strokeWidth={2.25} />
+            <Plus className="size-4" strokeWidth={2.25} aria-hidden="true" />
             <span>New</span>
           </Button>
         </div>
 
-        <nav className="flex-1 space-y-0.5 px-3">
+        <nav aria-label="Main navigation" className="flex-1 space-y-0.5 px-3">
           {links.map(({ href, label, Icon, active }) => (
-            <Link
+            <NavLink
               key={label}
               href={href}
-              prefetch={true}
-              onClick={go(href)}
+              aria-current={active ? "page" : undefined}
               className={cn(
-                "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors",
+                "flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 active
                   ? "bg-primary/12 text-primary"
                   : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
               )}
             >
-              <Icon className="size-4" strokeWidth={active ? 2.1 : 1.75} />
+              <Icon className="size-4" strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
               <span>{label}</span>
-            </Link>
+            </NavLink>
           ))}
         </nav>
 
-        <Link
+        <NavLink
           href="/profile"
-          prefetch={true}
-          onClick={go("/profile")}
+          aria-current={activePathname.startsWith("/profile") ? "page" : undefined}
           className={cn(
-            "flex items-center gap-2.5 border-t border-border px-4 py-3.5 transition-colors hover:bg-muted/50",
+            "flex items-center gap-2.5 border-t border-border px-4 py-3.5 transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
             activePathname.startsWith("/profile") && "bg-primary/10",
           )}
         >
@@ -124,14 +120,17 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
             <p className="truncate text-sm font-medium leading-tight text-foreground">{viewer.display_name}</p>
             <p className="truncate text-[11px] text-muted-foreground">{viewer.email}</p>
           </div>
-        </Link>
+        </NavLink>
       </aside>
 
       {/* Main Content */}
       <div className="min-w-0 flex-1 md:pl-56">
         <main
+          id="main-content"
+          tabIndex={-1}
+          aria-busy={isMonthChange}
           className={cn(
-            "mx-auto w-full max-w-lg px-4 pt-5 pb-nav transition-opacity duration-150 md:max-w-5xl md:px-10 md:pt-9 md:pb-14",
+            "mx-auto w-full max-w-lg px-4 pt-5 pb-nav transition-opacity duration-150 outline-none md:max-w-5xl md:px-10 md:pt-9 md:pb-14",
             isMonthChange && "pointer-events-none opacity-60",
           )}
         >
@@ -141,7 +140,7 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
 
       {/* Mobile Bottom Tab Bar */}
       <nav
-        aria-label="Primary"
+        aria-label="Primary navigation"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/92 backdrop-blur-md pb-safe md:hidden"
       >
         <div className="mx-auto flex max-w-lg items-center justify-between px-2 pt-1.5">
@@ -153,9 +152,9 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
               type="button"
               onClick={openAdd}
               aria-label="New entry"
-              className="flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/25 transition-transform active:scale-95"
+              className="flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/25 transition-transform outline-none active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
             >
-              <Plus className="size-6" strokeWidth={2.25} />
+              <Plus className="size-6" strokeWidth={2.25} aria-hidden="true" />
             </button>
           </div>
 

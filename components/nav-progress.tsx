@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState, useTransition, type ComponentProps, type MouseEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, useTransition, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -49,14 +49,19 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const isRouteChange = activeTarget !== null && activeTarget.pathname !== pathname;
   const isMonthChange = activeTarget !== null && activeTarget.pathname === pathname;
 
+  const contextValue = useMemo(
+    () => ({ isPending, activeTarget, isRouteChange, isMonthChange, navigate }),
+    [isPending, activeTarget, isRouteChange, isMonthChange, navigate],
+  );
+
   return (
-    <NavContext.Provider value={{ isPending, activeTarget, isRouteChange, isMonthChange, navigate }}>
+    <NavContext.Provider value={contextValue}>
       {isPending && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-primary/15"
         >
-          <div className="h-full w-2/5 rounded-full bg-primary animate-[nav-progress_1s_ease-in-out_infinite]" />
+          <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-transparent via-primary to-sky-400 shadow-[0_0_10px_var(--primary)] animate-[nav-progress_0.95s_ease-in-out_infinite] motion-reduce:animate-none motion-reduce:w-full" />
         </div>
       )}
       {children}
