@@ -7,7 +7,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-sans-body), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-display), var(--font-sans-body), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --color-ring: var(--ring);
   --color-input: var(--input);
@@ -40,60 +41,60 @@
 }
 
 :root {
-  --radius: 0.75rem;
-  --background: #f7f8fa;
-  --foreground: #111318;
+  --radius: 1rem;
+  --background: #fbf8f3;
+  --foreground: #18141e;
   --card: #ffffff;
-  --card-foreground: #111318;
+  --card-foreground: #18141e;
   --popover: #ffffff;
-  --popover-foreground: #111318;
-  --primary: #1d5fd6;
+  --popover-foreground: #18141e;
+  --primary: #d93f21;
   --primary-foreground: #ffffff;
-  --secondary: #eef2f9;
-  --secondary-foreground: #111318;
-  --muted: #eef0f5;
-  --muted-foreground: #556072;
-  --accent: #e8effc;
-  --accent-foreground: #1d5fd6;
-  --destructive: #c81e1e;
+  --secondary: #f4ece3;
+  --secondary-foreground: #2b1e23;
+  --muted: #f2ebe2;
+  --muted-foreground: #5c5366;
+  --accent: #ffe9e2;
+  --accent-foreground: #c23318;
+  --destructive: #be123c;
   --destructive-foreground: #ffffff;
-  --border: #e4e7ee;
-  --input: #dce0ea;
-  --ring: #2563eb;
+  --border: #ebe2d7;
+  --input: #dfd4c7;
+  --ring: #e04322;
   --positive: #047857;
-  --positive-subtle: #ecfdf5;
-  --negative: #c81e1e;
-  --negative-subtle: #fef2f2;
+  --positive-subtle: #dcfce7;
+  --negative: #be123c;
+  --negative-subtle: #ffe4e6;
   --warning: #b45309;
-  --warning-subtle: #fffbeb;
+  --warning-subtle: #fef3c7;
 }
 
 .dark {
-  --background: #0d0e12;
-  --foreground: #f4f5f7;
-  --card: #14161c;
-  --card-foreground: #f4f5f7;
-  --popover: #191c24;
-  --popover-foreground: #f4f5f7;
-  --primary: #2563eb;
+  --background: #120f17;
+  --foreground: #faf6f0;
+  --card: #1b1724;
+  --card-foreground: #faf6f0;
+  --popover: #221d2e;
+  --popover-foreground: #faf6f0;
+  --primary: #e04322;
   --primary-foreground: #ffffff;
-  --secondary: #1b1f2a;
-  --secondary-foreground: #f4f5f7;
-  --muted: #1a1d26;
-  --muted-foreground: #8a92a4;
-  --accent: #1c2840;
-  --accent-foreground: #60a5fa;
-  --destructive: #ef4444;
+  --secondary: #282136;
+  --secondary-foreground: #f6efe7;
+  --muted: #241e30;
+  --muted-foreground: #a49ab2;
+  --accent: #362229;
+  --accent-foreground: #ff9a7b;
+  --destructive: #e11d48;
   --destructive-foreground: #ffffff;
-  --border: #232735;
-  --input: #282d3d;
-  --ring: #3b82f6;
+  --border: #312a40;
+  --input: #3c344f;
+  --ring: #ff6b4a;
   --positive: #34d399;
-  --positive-subtle: #064e3b55;
-  --negative: #f87171;
-  --negative-subtle: #7f1d1d44;
+  --positive-subtle: #064e3b66;
+  --negative: #fb7185;
+  --negative-subtle: #88133755;
   --warning: #fbbf24;
-  --warning-subtle: #78350f44;
+  --warning-subtle: #78350f55;
 }
 
 @layer base {
@@ -108,7 +109,77 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
     padding-top: env(safe-area-inset-top);
+    background-image:
+      radial-gradient(ellipse 65% 38% at 15% -5%, color-mix(in srgb, #ff6b4a 11%, transparent), transparent 60%),
+      radial-gradient(ellipse 55% 35% at 88% 5%, color-mix(in srgb, #8b5cf6 9%, transparent), transparent 60%);
+    background-attachment: fixed;
   }
+  h1, h2, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Signature Hati Sunlit Coral-Rose Hero Card */
+.hati-hero-coral {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #ff5f3d 0%, #e63956 54%, #9b1d52 100%);
+  box-shadow:
+    0 18px 40px -16px rgba(224, 67, 34, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.hati-hero-coral::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 88% 16%, rgba(254, 215, 170, 0.35), transparent 42%),
+    radial-gradient(circle at 10% 92%, rgba(251, 113, 133, 0.28), transparent 45%),
+    linear-gradient(112deg, transparent 48%, rgba(255, 255, 255, 0.12) 48.4%, rgba(255, 255, 255, 0.03) 49.4%, transparent 50%);
+}
+
+/* Celebratory Emerald-Teal Hero Card when All Settled */
+.hati-hero-settled {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #059669 0%, #0d9488 55%, #065f46 100%);
+  box-shadow:
+    0 18px 40px -16px rgba(5, 150, 105, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.hati-hero-settled::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 86% 18%, rgba(167, 243, 208, 0.32), transparent 44%),
+    radial-gradient(circle at 12% 90%, rgba(190, 242, 100, 0.22), transparent 44%),
+    linear-gradient(112deg, transparent 48%, rgba(255, 255, 255, 0.11) 48.4%, transparent 49.6%);
+}
+
+/* Vibrant Electric Violet Card for Installments */
+.hati-hero-violet {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #6d28d9 0%, #4f46e5 55%, #312e81 100%);
+  box-shadow:
+    0 18px 40px -16px rgba(109, 40, 217, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.hati-hero-violet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 88% 14%, rgba(216, 180, 254, 0.32), transparent 44%),
+    radial-gradient(circle at 12% 92%, rgba(56, 189, 248, 0.24), transparent 45%),
+    linear-gradient(112deg, transparent 50%, rgba(255, 255, 255, 0.09) 50.4%, transparent 51.6%);
 }
 
 .tabular-nums {

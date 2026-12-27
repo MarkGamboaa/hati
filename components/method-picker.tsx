@@ -11,6 +11,60 @@ const BANK_META: Partial<Record<SettlementMethod, { src: string; bg: string }>> 
   MariBank: { src: "/icons/banks/maribank.jpg", bg: "bg-white" },
 };
 
+export function PaymentMethodBadge({
+  method,
+  className,
+}: {
+  method: string;
+  className?: string;
+}) {
+  const bank = BANK_META[method as SettlementMethod];
+  if (bank) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border/60 shadow-2xs",
+          bank.bg,
+          className,
+        )}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={bank.src}
+          alt=""
+          className="size-full object-contain"
+          draggable={false}
+        />
+      </span>
+    );
+  }
+  if (method === "Bank Transfer") {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "flex size-9 shrink-0 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-700 dark:bg-sky-400/20 dark:text-sky-300",
+          className,
+        )}
+      >
+        <Landmark className="size-4" strokeWidth={1.9} />
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex size-9 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300",
+        className,
+      )}
+    >
+      <Banknote className="size-4" strokeWidth={1.9} />
+    </span>
+  );
+}
+
 function MethodIcon({ method }: { method: SettlementMethod }) {
   const bank = BANK_META[method];
   if (bank) {

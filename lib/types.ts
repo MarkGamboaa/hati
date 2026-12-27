@@ -111,3 +111,17 @@ export type AllowedEmail = {
   role: Role;
   display_name: string | null;
 };
+
+/**
+ * Identifies an intra-household allowance transfer (recurring entry with a
+ * single 100% split owed by another member and "allowance" in its title).
+ * Allowances participate in balance netting, but are excluded from Total Spend.
+ */
+export function isAllowanceExpense(
+  e: Pick<Expense, "category" | "title" | "paid_by_member_id" | "expense_splits">,
+): boolean {
+  if (e.category !== "recurring") return false;
+  if (!/allowance/i.test(e.title)) return false;
+  const activeSplits = e.expense_splits.filter((s) => s.owed_centavos > 0);
+  return activeSplits.length === 1 && activeSplits[0].member_id !== e.paid_by_member_id;
+}

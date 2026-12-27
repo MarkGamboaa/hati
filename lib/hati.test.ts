@@ -4,7 +4,7 @@ import { resolveSplits } from "./split";
 import { computeLedger } from "./netting";
 import { addMonths, dateInCycle } from "./cycle";
 import { formatHouseholdSummaryText, formatSummaryText } from "./summary";
-import type { BillingAccount, Expense, Member } from "./types";
+import { isAllowanceExpense, type BillingAccount, type Expense, type Member } from "./types";
 
 describe("money", () => {
   it("formats pesos exactly", () => {
@@ -226,5 +226,31 @@ describe("summary", () => {
     const text = formatHouseholdSummaryText("Home", { cycle: "2026-12", members, expenses, settlements: [], accounts: [spay] });
     expect(text).toContain("• Sister → Mark: ₱749.50");
     expect(text).toContain("• Mom → Mark: ₱1,000.00");
+  });
+});
+
+describe("isAllowanceExpense", () => {
+  it("detects recurring single-giver allowances and excludes shared bills", () => {
+    const allowance = exp({
+      id: "al1",
+      title: "Maurice Allowance (5th)",
+      category: "recurring",
+      paid_by_member_id: "mark",
+      total_centavos: 250000,
+      expense_splits: [{ member_id: "sis", owed_centavos: 250000 }],
+    });
+    const sharedBill = exp({
+      id: "b1",
+      title: "Meralco",
+      category: "recurring",
+      paid_by_member_id: "mark",
+      total_centavos: 300000,
+      expense_splits: [
+        { member_id: "mark", owed_centavos: 150000 },
+        { member_id: "sis", owed_centavos: 150000 },
+      ],
+    });
+    expect(isAllowanceExpense(allowance)).toBe(true);
+    expect(isAllowanceExpense(sharedBill)).toBe(false);
   });
 });

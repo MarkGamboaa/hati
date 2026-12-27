@@ -78,10 +78,10 @@ export function ProfileView({ viewer }: { viewer: Member }) {
             <ArrowLeft className="size-4" />
           </NavLink>
         </Button>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Profile</h1>
+        <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground">Profile</h1>
       </header>
 
-      <form onSubmit={onSave} className="space-y-6 rounded-xl border border-border bg-card p-5">
+      <form onSubmit={onSave} className="space-y-6 rounded-3xl border border-border/80 bg-card p-5 shadow-xs">
         <div className="flex flex-col items-center gap-3">
           <div className="relative">
             <button

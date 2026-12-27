@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { Check, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { Check, FilePenLine, HandCoins, Pencil, Repeat, ShoppingBag, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { deleteExpense, generateMonthBills, setExpenseAmount, setExpenseStatus, updateExpense } from "@/app/actions";
 import { MonthSwitcher } from "@/components/month-switcher";
@@ -25,7 +25,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { PesoInput } from "@/components/ui/peso-input";
 import { dateInCycle, formatCycle, formatShortDate, todayISO } from "@/lib/cycle";
 import { centavosToInput, formatPeso, parsePeso } from "@/lib/money";
-import type { Expense, Member, RecurringTemplate, SplitRule } from "@/lib/types";
+import { isAllowanceExpense, type Expense, type Member, type RecurringTemplate, type SplitRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Filter = "all" | "recurring" | "one_off" | "draft";
@@ -311,19 +311,26 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
   return (
     <div className="space-y-5">
       <header className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Bills</h1>
+        <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground">Bills</h1>
         <MonthSwitcher cycle={cycle} />
       </header>
 
       {missingTemplates.length > 0 && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+        <div className="flex items-center justify-between gap-3 rounded-3xl border border-amber-500/25 bg-amber-50/80 px-4 py-3.5 dark:border-amber-400/20 dark:bg-amber-950/25">
           <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">
+            <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">Monthly bills ready</p>
+            <p className="truncate text-sm font-semibold text-foreground">
               {missingTemplates.map((t) => t.title).join(", ")}
             </p>
           </div>
-          <Button type="button" size="sm" onClick={handleGenerate} disabled={generating} className="h-9 shrink-0 rounded-lg">
-            <Sparkles className="size-3.5" />
+          <Button
+            type="button"
+            size="sm"
+            onClick={handleGenerate}
+            disabled={generating}
+            className="h-9 shrink-0 rounded-full bg-amber-600 text-white hover:bg-amber-700"
+          >
+            <Sparkles className="size-3.5" aria-hidden="true" />
             <span>{generating ? "Creating…" : "Generate"}</span>
           </Button>
         </div>
@@ -360,7 +367,7 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
           </p>
         </div>
       ) : (
-        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+        <div className="divide-y divide-border overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
           {filtered.map((bill) => {
             const payer = memberMap.get(bill.paid_by_member_id)?.display_name ?? "Member";
             const isOverdue = bill.status !== "draft" && bill.status !== "paid" && bill.due_date !== null && today > bill.due_date;
@@ -368,15 +375,35 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
               bill.status !== "draft" &&
               (bill.created_by_member_id === viewer.id || bill.paid_by_member_id === viewer.id);
             const canDelete = bill.created_by_member_id === viewer.id || bill.paid_by_member_id === viewer.id;
+            const isAllowance = isAllowanceExpense(bill);
+            const CategoryIcon =
+              bill.status === "draft"
+                ? FilePenLine
+                : isAllowance
+                  ? HandCoins
+                  : bill.category === "recurring"
+                    ? Repeat
+                    : ShoppingBag;
+            const categoryTone =
+              bill.status === "draft"
+                ? "bg-violet-500/15 text-violet-700 dark:bg-violet-400/20 dark:text-violet-300"
+                : isAllowance
+                  ? "bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
+                  : bill.category === "recurring"
+                    ? "bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300"
+                    : "bg-sky-500/15 text-sky-700 dark:bg-sky-400/20 dark:text-sky-300";
             return (
               <div key={bill.id} className="space-y-2.5 px-4 py-4 transition-colors hover:bg-muted/25">
-                {/* Top row: Title + status on left, total amount on right */}
+                {/* Top row: Category icon badge + Title + status on left, total amount on right */}
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-xl", categoryTone)}>
+                      <CategoryIcon className="size-4" aria-hidden="true" />
+                    </span>
                     <span className="truncate text-sm font-semibold text-foreground">{bill.title}</span>
                     <StatusBadge status={isOverdue ? "overdue" : bill.status} />
                   </div>
-                  <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">
+                  <span className="font-display shrink-0 text-base font-bold tabular-nums text-foreground">
                     {bill.status === "draft" ? "—" : formatPeso(bill.total_centavos)}
                   </span>
                 </div>

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
-import { ArrowRight, Check, ChevronDown, Copy, CreditCard, Eye, EyeOff, Trash2 } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Copy, CreditCard, Eye, EyeOff, HandCoins, Layers, ReceiptText, Trash2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { deleteSettlement, recordSettlement } from "@/app/actions";
 import { MemberAvatar } from "@/components/member-avatar";
+import { PaymentMethodBadge } from "@/components/method-picker";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { NavLink } from "@/components/nav-progress";
 import { SettleSheet, type SettlePreset } from "@/components/settle-sheet";
@@ -24,7 +25,7 @@ import { dateInCycle, formatCycle, formatShortDate, ordinal, todayISO } from "@/
 import { formatPeso, sumCentavos } from "@/lib/money";
 import { computeLedger, pairStatus } from "@/lib/netting";
 import { formatSummaryText } from "@/lib/summary";
-import type { BillingAccount, Expense, Household, Member, Settlement, SettlementMethod } from "@/lib/types";
+import { isAllowanceExpense, type BillingAccount, type Expense, type Household, type Member, type Settlement, type SettlementMethod } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -37,7 +38,7 @@ type Props = {
   settlements: Settlement[];
 };
 
-type GroupFilter = "all" | "installment" | "recurring" | "one_off" | `account:${string}`;
+type GroupFilter = "all" | "installment" | "recurring" | "allowance" | "one_off" | `account:${string}`;
 
 export function HomeDashboard({ cycle, household, viewer, members, accounts, expenses, settlements }: Props) {
   const [group, setGroup] = useState<GroupFilter>("all");
@@ -101,6 +102,12 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       const accountId = group.slice(8);
       return optExpenses.filter((e) => e.billing_account_id === accountId);
     }
+    if (group === "allowance") {
+      return optExpenses.filter(isAllowanceExpense);
+    }
+    if (group === "recurring") {
+      return optExpenses.filter((e) => e.category === "recurring" && !isAllowanceExpense(e));
+    }
     return optExpenses.filter((e) => e.category === group);
   }, [optExpenses, group]);
 
@@ -123,7 +130,21 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
 
   const myNet = toCollect - toPay;
   const totalSpend = useMemo(
-    () => sumCentavos(filteredExpenses.filter((e) => e.status !== "draft").map((e) => e.total_centavos)),
+    () =>
+      sumCentavos(
+        filteredExpenses
+          .filter((e) => e.status !== "draft" && !isAllowanceExpense(e))
+          .map((e) => e.total_centavos),
+      ),
+    [filteredExpenses],
+  );
+  const allowanceTotal = useMemo(
+    () =>
+      sumCentavos(
+        filteredExpenses
+          .filter((e) => e.status !== "draft" && isAllowanceExpense(e))
+          .map((e) => e.total_centavos),
+      ),
     [filteredExpenses],
   );
   const spayTotal = useMemo(
@@ -154,13 +175,17 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
     [filteredExpenses],
   );
 
+  const hasAllowance = useMemo(() => optExpenses.some(isAllowanceExpense), [optExpenses]);
+
   const filterTabs = useMemo(() => {
     const items: { id: GroupFilter; label: string }[] = [{ id: "all", label: "All" }];
     for (const a of cycleAccounts) items.push({ id: `account:${a.id}`, label: a.name });
     if (cycleAccounts.length !== 1) items.push({ id: "installment", label: "Installments" });
-    items.push({ id: "recurring", label: "Bills" }, { id: "one_off", label: "One-Off" });
+    items.push({ id: "recurring", label: "Bills" });
+    if (hasAllowance) items.push({ id: "allowance", label: "Allowance" });
+    items.push({ id: "one_off", label: "One-Off" });
     return items;
-  }, [cycleAccounts]);
+  }, [cycleAccounts, hasAllowance]);
 
   const activeFilterLabel = filterTabs.find((t) => t.id === group)?.label ?? "All";
   const money = (centavos: number) => (masked ? "₱••••" : formatPeso(centavos));
@@ -301,6 +326,9 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         const acct = e.billing_account_id ? accountMap.get(e.billing_account_id) : null;
         key = acct ? `acct:${acct.id}` : "installment";
         label = acct ? acct.name : "Installments";
+      } else if (isAllowanceExpense(e)) {
+        key = "allowance";
+        label = "Allowance";
       } else if (e.category === "recurring") {
         key = "recurring";
         label = "Bills";
@@ -333,6 +361,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       )
       .map((s) => ({
         id: s.id,
+        method: s.method,
         title: s.note ? `${s.method} · ${s.note}` : s.method,
         meta: s.settled_at ? formatShortDate(s.settled_at) : "",
         // Payment from them -> reduces what they owe you (negative), payment from you -> positive
@@ -345,7 +374,9 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
   return (
     <div className="space-y-6">
       <header className="flex items-center justify-between gap-3">
-        <h1 className="truncate text-xl font-semibold tracking-tight text-foreground">{household.name}</h1>
+        <div>
+          <h1 className="font-display truncate text-2xl font-extrabold tracking-tight text-foreground">{household.name}</h1>
+        </div>
         <MonthSwitcher cycle={cycle} />
       </header>
 
@@ -353,7 +384,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       <div
         role="group"
         aria-label="Filter expenses"
-        className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
+        className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
       >
         {filterTabs.map((t) => {
           const active = group === t.id;
@@ -364,9 +395,9 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
               aria-pressed={active}
               onClick={() => setGroup(t.id)}
               className={cn(
-                "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 active
-                  ? "bg-primary text-primary-foreground"
+                  ? "bg-foreground text-background shadow-sm"
                   : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
               )}
             >
@@ -376,102 +407,163 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         })}
       </div>
 
-      {/* Unboxed Hero Balance (Wise / Mercury ledger header) */}
-      <section className="border-b border-border pb-6">
-        <div className="flex items-start justify-between gap-4">
-          {toPay > 0 && toCollect > 0 ? (
-            <div className="flex flex-wrap items-baseline gap-x-8 gap-y-3">
+      {/* Colorful Bento Hero Grid */}
+      <section className="grid gap-3 lg:grid-cols-12">
+        <div
+          className={cn(
+            "flex flex-col justify-between rounded-3xl p-6 text-white lg:col-span-8",
+            toPay === 0 && toCollect === 0 ? "hati-hero-settled" : "hati-hero-coral",
+          )}
+        >
+          <div className="relative z-10 flex items-start justify-between gap-4">
+            {toPay > 0 && toCollect > 0 ? (
+              <div className="flex flex-wrap items-baseline gap-x-8 gap-y-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                      <span className="size-1.5 rounded-full bg-amber-200" aria-hidden="true" />
+                      To pay
+                    </span>
+                    <button
+                      type="button"
+                      aria-pressed={masked}
+                      onClick={() => setMasked((m) => !m)}
+                      aria-label={masked ? "Show amounts" : "Hide amounts"}
+                      className="rounded-full p-1.5 text-white/80 transition-colors outline-none hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      {masked ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
+                    </button>
+                  </div>
+                  <p className="font-display mt-2 text-3xl font-extrabold tracking-[-0.03em] tabular-nums text-white md:text-4xl">
+                    {money(toPay)}
+                  </p>
+                </div>
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                    <span className="size-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
+                    To collect
+                  </span>
+                  <p className="font-display mt-2 text-3xl font-extrabold tracking-[-0.03em] tabular-nums text-emerald-100 md:text-4xl">
+                    {money(toCollect)}
+                  </p>
+                </div>
+              </div>
+            ) : (
               <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-medium text-muted-foreground">To pay</span>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/18 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-xs">
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "size-1.5 rounded-full",
+                        toCollect > 0 ? "bg-emerald-300" : toPay > 0 ? "bg-amber-200" : "bg-lime-300",
+                      )}
+                    />
+                    {toCollect > 0 ? "To collect" : toPay > 0 ? "To pay" : "All settled"}
+                  </span>
                   <button
                     type="button"
                     aria-pressed={masked}
                     onClick={() => setMasked((m) => !m)}
                     aria-label={masked ? "Show amounts" : "Hide amounts"}
-                    className="-m-1.5 rounded-md p-1.5 text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-full p-1.5 text-white/80 transition-colors outline-none hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-white/80"
                   >
                     {masked ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
                   </button>
                 </div>
-                <p className="mt-1 text-3xl font-semibold tracking-[-0.03em] tabular-nums text-negative md:text-4xl">
-                  {money(toPay)}
+                <p className="font-display mt-2.5 text-4xl font-extrabold tracking-[-0.03em] tabular-nums text-white md:text-5xl">
+                  {toCollect > 0 ? money(toCollect) : toPay > 0 ? money(toPay) : "₱0.00"}
                 </p>
               </div>
-              <div>
-                <span className="text-xs font-medium text-muted-foreground">To collect</span>
-                <p className="mt-1 text-3xl font-semibold tracking-[-0.03em] tabular-nums text-positive md:text-4xl">
-                  {money(toCollect)}
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-medium text-muted-foreground">
-                  {toCollect > 0 ? "To collect" : toPay > 0 ? "To pay" : "Balance"}
-                </span>
-                <button
-                  type="button"
-                  aria-pressed={masked}
-                  onClick={() => setMasked((m) => !m)}
-                  aria-label={masked ? "Show amounts" : "Hide amounts"}
-                  className="-m-1.5 rounded-md p-1.5 text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {masked ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
-                </button>
-              </div>
-              <p
-                className={cn(
-                  "mt-1 text-4xl font-semibold tracking-[-0.03em] tabular-nums md:text-5xl",
-                  toCollect > 0 ? "text-positive" : toPay > 0 ? "text-negative" : "text-foreground",
-                )}
-              >
-                {toCollect > 0 ? money(toCollect) : toPay > 0 ? money(toPay) : "All settled"}
-              </p>
-            </div>
-          )}
+            )}
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => copySummary(viewer)}
-            className="h-9 shrink-0 rounded-full"
-          >
-            {copiedId === viewer.id ? <Check className="size-3.5 text-positive" /> : <Copy className="size-3.5" />}
-            <span>Copy</span>
-          </Button>
-        </div>
-
-        <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs text-muted-foreground">
-          {selectedAccount ? (
-            <span>
-              {selectedAccount.name}
-              {selectedAccount.due_day ? ` · Due ${ordinal(selectedAccount.due_day)}` : ""}{" "}
-              <strong className="font-semibold tabular-nums text-foreground">{money(totalSpend)}</strong>
-            </span>
-          ) : (
-            <>
-              <span>
-                {group === "all" ? "Total" : activeFilterLabel}{" "}
-                <strong className="font-semibold tabular-nums text-foreground">{money(totalSpend)}</strong>
-              </span>
-              {group === "all" && (
-                <span>
-                  Installments <strong className="font-semibold tabular-nums text-foreground">{money(spayTotal)}</strong>
-                </span>
+            <button
+              type="button"
+              onClick={() => copySummary(viewer)}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-3.5 text-xs font-semibold text-white backdrop-blur-sm transition-all outline-none hover:bg-white/25 active:scale-95 focus-visible:ring-2 focus-visible:ring-white/80"
+            >
+              {copiedId === viewer.id ? (
+                <Check className="size-3.5 text-lime-200" aria-hidden="true" />
+              ) : (
+                <Copy className="size-3.5" aria-hidden="true" />
               )}
-            </>
-          )}
+              <span>{copiedId === viewer.id ? "Copied" : "Copy"}</span>
+            </button>
+          </div>
+
           {toPay > 0 && toCollect > 0 && (
-            <span>
-              Net{" "}
-              <strong className="font-semibold tabular-nums text-foreground">
+            <div className="relative z-10 mt-5 border-t border-white/15 pt-3.5 text-xs text-white/85">
+              Net balance{" "}
+              <strong className="font-semibold tabular-nums text-white">
                 {masked ? "₱••••" : `${myNet >= 0 ? "+" : "-"}${formatPeso(Math.abs(myNet))}`}
               </strong>
-            </span>
+            </div>
           )}
+        </div>
+
+        {/* Colorful Bento KPI Side Tiles */}
+        <div className="grid grid-cols-2 gap-3 lg:col-span-4 lg:grid-cols-1">
+          <div className="flex flex-col justify-between rounded-3xl border border-amber-500/20 bg-amber-50/80 p-4 dark:border-amber-400/20 dark:bg-amber-950/25">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-amber-900/75 dark:text-amber-200/80">
+                {selectedAccount
+                  ? selectedAccount.name
+                  : group === "all"
+                    ? "Total spend"
+                    : group === "allowance"
+                      ? "Allowance"
+                      : activeFilterLabel}
+              </span>
+              <span
+                className={cn(
+                  "flex size-8 items-center justify-center rounded-2xl",
+                  group === "allowance"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
+                    : "bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300",
+                )}
+              >
+                {group === "allowance" ? (
+                  <HandCoins className="size-4" aria-hidden="true" />
+                ) : (
+                  <Wallet className="size-4" aria-hidden="true" />
+                )}
+              </span>
+            </div>
+            <div className="mt-3">
+              <p className="font-display text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                {money(group === "allowance" ? allowanceTotal : totalSpend)}
+              </p>
+              {selectedAccount?.due_day ? (
+                <p className="mt-0.5 text-[11px] font-medium text-amber-800/75 dark:text-amber-300/80">
+                  Due {ordinal(selectedAccount.due_day)}
+                </p>
+              ) : group !== "allowance" && allowanceTotal > 0 ? (
+                <p className="mt-0.5 text-[11px] font-medium tabular-nums text-emerald-700 dark:text-emerald-300">
+                  Allowance · {money(allowanceTotal)}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          <NavLink
+            href={`/installments?m=${cycle}`}
+            className="group flex flex-col justify-between rounded-3xl border border-violet-500/20 bg-violet-50/80 p-4 transition-colors hover:border-violet-500/35 dark:border-violet-400/20 dark:bg-violet-950/25"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-violet-900/75 dark:text-violet-200/80">Installments</span>
+              <span className="flex size-8 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-700 transition-transform group-hover:scale-105 dark:bg-violet-400/20 dark:text-violet-300">
+                <Layers className="size-4" aria-hidden="true" />
+              </span>
+            </div>
+            <div className="mt-3">
+              <p className="font-display text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                {money(spayTotal)}
+              </p>
+              <p className="mt-0.5 text-[11px] font-medium text-violet-800/75 dark:text-violet-300/80">
+                {formatCycle(cycle)} plans
+              </p>
+            </div>
+          </NavLink>
         </div>
       </section>
 
@@ -488,7 +580,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
               </Button>
             </div>
           ) : (
-            <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+            <div className="divide-y divide-border overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
               {otherMembers.map((m) => {
                 const pair = ledger.pairs.find(
                   (p) => (p.from === viewer.id && p.to === m.id) || (p.from === m.id && p.to === viewer.id),
@@ -553,9 +645,9 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                         {pair && pair.amount > 0 && (
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
-                            className="h-9 rounded-lg px-3 text-xs"
+                            className="h-9 rounded-full bg-primary/12 px-3.5 text-xs font-semibold text-primary hover:bg-primary hover:text-primary-foreground"
                             onClick={() => openSettle(pair.from, pair.to, pair.amount)}
                           >
                             Settle
@@ -614,9 +706,12 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                                 <div className="space-y-1">
                                   {detail.payments.map((p) => (
                                     <div key={p.id} className="flex items-center justify-between gap-3 py-0.5">
-                                      <span className="truncate text-muted-foreground">
-                                        {p.title} · {p.meta}
-                                      </span>
+                                      <div className="flex min-w-0 items-center gap-2">
+                                        <PaymentMethodBadge method={p.method} className="size-5 rounded-md [&_svg]:size-3" />
+                                        <span className="truncate text-muted-foreground">
+                                          {p.title} · {p.meta}
+                                        </span>
+                                      </div>
                                       <span className="shrink-0 font-medium tabular-nums text-muted-foreground">
                                         {masked ? "₱••••" : `${p.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(p.amount))}`}
                                       </span>
@@ -646,7 +741,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
               </NavLink>
             </div>
 
-            <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+            <div className="divide-y divide-border overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
               {accountDueRows.map((row) => (
                 <NavLink
                   key={row.key}
@@ -654,8 +749,8 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                   className="flex min-h-13 items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/30"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
-                      <CreditCard className="size-4" />
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-700 dark:bg-violet-400/20 dark:text-violet-300">
+                      <CreditCard className="size-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-foreground">{row.name}</p>
@@ -671,23 +766,42 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
               {unpaidBills.slice(0, 5).map((bill) => {
                 const payer = memberMap.get(bill.paid_by_member_id)?.display_name ?? "Member";
                 const isOverdue = bill.status !== "draft" && bill.due_date !== null && today > bill.due_date;
+                const isAllowance = isAllowanceExpense(bill);
                 return (
                   <NavLink
                     key={bill.id}
                     href={`/bills?m=${cycle}`}
                     className="flex min-h-13 items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/30"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate text-sm font-medium text-foreground">{bill.title}</p>
-                        <StatusBadge status={isOverdue ? "overdue" : bill.status} />
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className={cn(
+                          "flex size-9 shrink-0 items-center justify-center rounded-2xl",
+                          isAllowance
+                            ? "bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
+                            : bill.category === "recurring"
+                              ? "bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300"
+                              : "bg-sky-500/15 text-sky-700 dark:bg-sky-400/20 dark:text-sky-300",
+                        )}
+                      >
+                        {isAllowance ? (
+                          <HandCoins className="size-4" aria-hidden="true" />
+                        ) : (
+                          <ReceiptText className="size-4" aria-hidden="true" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-medium text-foreground">{bill.title}</p>
+                          <StatusBadge status={isOverdue ? "overdue" : bill.status} />
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {payer}
+                          {bill.due_date ? ` · ${formatShortDate(bill.due_date)}` : ""}
+                        </p>
                       </div>
-                      <p className="text-xs text-muted-foreground">
-                        {payer}
-                        {bill.due_date ? ` · ${formatShortDate(bill.due_date)}` : ""}
-                      </p>
                     </div>
-                    <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">
+                    <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
                       {bill.status === "draft" ? "—" : money(bill.total_centavos)}
                     </span>
                   </NavLink>
@@ -703,7 +817,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
           {optSettlements.length > 0 && (
             <section className="space-y-2.5">
               <h2 className="text-xs font-medium text-muted-foreground">Payments</h2>
-              <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+              <div className="divide-y divide-border overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
                 {optSettlements.map((s) => {
                   const from = memberMap.get(s.from_member_id)?.display_name ?? "Member";
                   const to = memberMap.get(s.to_member_id)?.display_name ?? "Member";
@@ -714,14 +828,17 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                       s.created_by_member_id === viewer.id);
                   return (
                     <div key={s.id} className="flex min-h-13 items-center justify-between gap-3 px-4 py-3">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {from} → {to}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {s.method}
-                          {s.note ? ` · ${s.note}` : ""}
-                        </p>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <PaymentMethodBadge method={s.method} />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">
+                            {from} → {to}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {s.method}
+                            {s.note ? ` · ${s.note}` : ""}
+                          </p>
+                        </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <span className="text-sm font-medium tabular-nums text-positive">{money(s.amount_centavos)}</span>

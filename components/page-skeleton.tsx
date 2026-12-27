@@ -26,8 +26,8 @@ export function ContentSkeleton() {
 
 export function PageSkeleton() {
   return (
-    <div className="min-h-dvh bg-background md:pl-56">
-      <div className="mx-auto w-full max-w-lg px-4 pt-5 pb-24 md:max-w-5xl md:px-10 md:pt-9">
+    <div className="min-h-dvh bg-background md:pl-68">
+      <div className="mx-auto w-full max-w-lg px-4 pt-5 pb-24 md:max-w-5xl md:px-10 md:pt-8">
         <ContentSkeleton />
       </div>
     </div>

@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { NavLink } from "@/components/nav-progress";
-import { ChevronRight, LogOut, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, CreditCard, Home, LogOut, Palette, Pencil, Plus, Repeat, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import {
   deleteBillingAccount,
@@ -250,7 +250,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Settings</h1>
+        <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground">Settings</h1>
       </header>
 
       <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
@@ -258,10 +258,10 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
       {/* Your Profile link */}
       <NavLink
         href="/profile"
-        className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:bg-muted/30"
+        className="flex items-center justify-between gap-3 rounded-3xl border border-border/80 bg-card p-4 shadow-xs transition-colors hover:bg-muted/30"
       >
         <div className="flex min-w-0 items-center gap-3">
-          <MemberAvatar name={viewer.display_name} src={viewer.avatar_url} className="size-11 text-sm" />
+          <MemberAvatar name={viewer.display_name} src={viewer.avatar_url} className="size-11 text-sm ring-2 ring-primary/25" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-foreground">{viewer.display_name}</p>
             <p className="truncate text-xs text-muted-foreground">{viewer.email}</p>
@@ -272,8 +272,13 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
 
       {/* Household */}
       {isOwner && (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-          <h2 className="text-xs font-medium text-muted-foreground">Household</h2>
+        <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-4 shadow-xs">
+          <div className="flex items-center gap-2">
+            <span className="flex size-7 items-center justify-center rounded-xl bg-[#ff5f3d]/15 text-[#d93f21] dark:text-[#ff8a6b]">
+              <Home className="size-3.5" aria-hidden="true" />
+            </span>
+            <h2 className="text-xs font-semibold text-foreground">Household</h2>
+          </div>
           <form onSubmit={handleSaveHousehold} className="flex gap-2">
             <Input
               aria-label="Household name"
@@ -290,9 +295,14 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
       )}
 
       {/* Members */}
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-4 shadow-xs">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-medium text-muted-foreground">Members</h2>
+          <div className="flex items-center gap-2">
+            <span className="flex size-7 items-center justify-center rounded-xl bg-sky-500/15 text-sky-700 dark:text-sky-300">
+              <Users className="size-3.5" aria-hidden="true" />
+            </span>
+            <h2 className="text-xs font-semibold text-foreground">Members</h2>
+          </div>
           {isOwner && (
             <Button
               type="button"
@@ -347,9 +357,14 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
 
         <div className="space-y-6">
       {/* Billing Accounts & Cycles */}
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-4 shadow-xs">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-medium text-muted-foreground">Billing cycles</h2>
+          <div className="flex items-center gap-2">
+            <span className="flex size-7 items-center justify-center rounded-xl bg-violet-500/15 text-violet-700 dark:text-violet-300">
+              <CreditCard className="size-3.5" aria-hidden="true" />
+            </span>
+            <h2 className="text-xs font-semibold text-foreground">Billing cycles</h2>
+          </div>
           <Button type="button" variant="outline" size="xs" onClick={openNewAccount}>
             <Plus className="size-3.5" />
             <span>Add</span>
@@ -399,9 +414,14 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
       </section>
 
       {/* Recurring Bill Templates */}
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-4 shadow-xs">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-medium text-muted-foreground">Recurring bills</h2>
+          <div className="flex items-center gap-2">
+            <span className="flex size-7 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+              <Repeat className="size-3.5" aria-hidden="true" />
+            </span>
+            <h2 className="text-xs font-semibold text-foreground">Recurring bills</h2>
+          </div>
           <Button type="button" variant="outline" size="xs" onClick={openNewTemplate}>
             <Plus className="size-3.5" />
             <span>Add</span>
@@ -453,8 +473,13 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
       </section>
 
       {/* Appearance */}
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-        <h2 className="text-xs font-medium text-muted-foreground">Appearance</h2>
+      <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-4 shadow-xs">
+        <div className="flex items-center gap-2">
+          <span className="flex size-7 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+            <Palette className="size-3.5" aria-hidden="true" />
+          </span>
+          <h2 className="text-xs font-semibold text-foreground">Appearance</h2>
+        </div>
         <ThemeSegmented />
       </section>
 

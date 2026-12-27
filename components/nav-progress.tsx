@@ -61,7 +61,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
           aria-hidden="true"
           className="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-primary/15"
         >
-          <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-transparent via-primary to-sky-400 shadow-[0_0_10px_var(--primary)] animate-[nav-progress_0.95s_ease-in-out_infinite] motion-reduce:animate-none motion-reduce:w-full" />
+          <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-transparent via-[#ff5f3d] to-[#f43f5e] shadow-[0_0_10px_#ff5f3d] animate-[nav-progress_0.95s_ease-in-out_infinite] motion-reduce:animate-none motion-reduce:w-full" />
         </div>
       )}
       {children}

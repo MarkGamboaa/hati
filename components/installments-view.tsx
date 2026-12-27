@@ -283,23 +283,31 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
   return (
     <div className="space-y-6">
       <header className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Installments</h1>
+        <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground">Plans</h1>
         <MonthSwitcher cycle={cycle} />
       </header>
 
-      {/* Unboxed summary bar */}
-      <section className="flex flex-wrap items-baseline gap-x-10 gap-y-3 border-b border-border pb-6">
-        <div>
-          <p className="text-xs font-medium text-muted-foreground">{formatCycle(cycle)}</p>
-          <p className="mt-1 text-3xl font-semibold tracking-[-0.03em] tabular-nums text-foreground md:text-4xl">
-            {formatPeso(thisMonthTotal)}
-          </p>
-        </div>
-        <div>
-          <p className="text-xs font-medium text-muted-foreground">Remaining</p>
-          <p className="mt-1 text-3xl font-semibold tracking-[-0.03em] tabular-nums text-muted-foreground md:text-4xl">
-            {formatPeso(remainingTotal)}
-          </p>
+      {/* Electric Violet Summary Card */}
+      <section className="hati-hero-violet rounded-3xl p-6 text-white">
+        <div className="relative z-10 flex flex-wrap items-baseline gap-x-10 gap-y-4">
+          <div>
+            <p className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+              <span className="size-1.5 rounded-full bg-sky-300" aria-hidden="true" />
+              {formatCycle(cycle)}
+            </p>
+            <p className="font-display mt-2 text-3xl font-extrabold tracking-[-0.03em] tabular-nums text-white md:text-4xl">
+              {formatPeso(thisMonthTotal)}
+            </p>
+          </div>
+          <div>
+            <p className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-white/90">
+              <span className="size-1.5 rounded-full bg-amber-300" aria-hidden="true" />
+              Remaining
+            </p>
+            <p className="font-display mt-2 text-3xl font-extrabold tracking-[-0.03em] tabular-nums text-violet-100 md:text-4xl">
+              {formatPeso(remainingTotal)}
+            </p>
+          </div>
         </div>
       </section>
 
@@ -347,7 +355,7 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
             const metaParts = [acct?.name, dueLabel].filter(Boolean);
 
             return (
-              <div key={plan.id} className="rounded-xl border border-border bg-card p-4">
+              <div key={plan.id} className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs">
                 {/* Row 1: Title + status on left, clean monthly amount on right */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2">
@@ -410,7 +418,7 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
                     </div>
                     <span className="tabular-nums text-muted-foreground">{formatPeso(remaining)} left</span>
                   </div>
-                  <Progress value={pct} className="h-1.5" />
+                  <Progress value={pct} className="h-2 bg-violet-500/15 [&_[data-slot=progress-indicator]]:bg-gradient-to-r [&_[data-slot=progress-indicator]]:from-violet-600 [&_[data-slot=progress-indicator]]:to-fuchsia-500" />
                 </div>
 
                 {/* Row 5: Quiet schedule toggle & payer actions */}
@@ -526,7 +534,7 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
       {completedPlans.length > 0 && (
         <section className="space-y-2.5 pt-2">
           <h2 className="text-xs font-medium text-muted-foreground">Completed ({completedPlans.length})</h2>
-          <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/70">
+          <div className="divide-y divide-border overflow-hidden rounded-3xl border border-border/80 bg-card/75 shadow-xs">
             {completedPlans.map(({ plan, total, assigneeLabel }) => (
               <div key={plan.id} className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
