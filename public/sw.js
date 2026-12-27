@@ -1,6 +1,6 @@
 // Hati minimal service worker — network-first for navigation, never precaches authenticated HTML.
-const CACHE_NAME = "hati-static-v2";
-const PRECACHE_URLS = ["/offline.html", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE_NAME = "hati-static-v3";
+const PRECACHE_URLS = ["/offline.html", "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

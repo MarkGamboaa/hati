@@ -47,10 +47,7 @@ export function LoginCard() {
         <div className="hati-hero-coral px-6 py-8 text-center text-white">
           <div className="relative z-10 space-y-3">
             <HatiLogo className="mx-auto size-16 rounded-2xl shadow-lg shadow-black/25 ring-2 ring-white/25" />
-            <div className="space-y-1">
-              <h1 className="font-display text-3xl font-extrabold tracking-tight text-white">Hati</h1>
-              <p className="text-xs font-medium text-white/85">Split bills &amp; installments, without the awkwardness.</p>
-            </div>
+            <h1 className="font-display text-3xl font-extrabold tracking-tight text-white">Hati</h1>
           </div>
         </div>
 
