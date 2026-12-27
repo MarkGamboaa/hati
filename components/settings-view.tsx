@@ -66,18 +66,22 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
   const [inviteName, setInviteName] = useState("");
   const [inviteRole, setInviteRole] = useState<"member" | "owner">("member");
 
-  // Billing accounts drawer (SPayLater / credit cards with separate cut-off & due days)
-  const cycleAccounts = accounts.filter((a) => a.cutoff_day !== null || a.due_day !== null || /spay|card|credit/i.test(a.name));
+  // Billing accounts drawer (only cycles owned by the current member)
+  const cycleAccounts = accounts.filter(
+    (a) =>
+      (!a.owner_member_id || a.owner_member_id === viewer.id) &&
+      (a.cutoff_day !== null || a.due_day !== null || /spay|card|credit|loan|bank/i.test(a.name)),
+  );
   const [acctOpen, setAcctOpen] = useState(false);
   const [acctId, setAcctId] = useState<string | undefined>(undefined);
   const [acctName, setAcctName] = useState("");
-  const [acctCutoff, setAcctCutoff] = useState("5");
+  const [acctCutoff, setAcctCutoff] = useState("");
   const [acctDue, setAcctDue] = useState("27");
 
   const openNewAccount = () => {
     setAcctId(undefined);
     setAcctName(`${viewer.display_name}'s SPayLater`);
-    setAcctCutoff("5");
+    setAcctCutoff("");
     setAcctDue("27");
     setAcctOpen(true);
   };
@@ -85,7 +89,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
   const openEditAccount = (a: BillingAccount) => {
     setAcctId(a.id);
     setAcctName(a.name);
-    setAcctCutoff(String(a.cutoff_day ?? 5));
+    setAcctCutoff(a.cutoff_day ? String(a.cutoff_day) : "");
     setAcctDue(String(a.due_day ?? 27));
     setAcctOpen(true);
   };
@@ -171,11 +175,17 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
 
   const handleSaveBilling = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedCutoff = acctCutoff.trim();
+    const cutoffNum = trimmedCutoff ? Number(trimmedCutoff) : null;
+    if (cutoffNum !== null && (!Number.isInteger(cutoffNum) || cutoffNum < 1 || cutoffNum > 31)) {
+      toast.error("Cut-off day must be between 1 and 31.");
+      return;
+    }
     startTransition(async () => {
       const res = await saveBillingAccount({
         id: acctId,
         name: acctName,
-        cutoff_day: Number(acctCutoff),
+        cutoff_day: cutoffNum,
         due_day: Number(acctDue),
       });
       if (!res.ok) toast.error(res.error);
@@ -380,7 +390,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-foreground">{a.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    Cut-off {ordinal(a.cutoff_day ?? 5)} · Due {ordinal(a.due_day ?? 27)}
+                    {a.cutoff_day ? `Cut-off ${ordinal(a.cutoff_day)} · ` : ""}Due {ordinal(a.due_day ?? 27)}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -574,16 +584,16 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="acct-cutoff">Cut-off day</Label>
+                  <Label htmlFor="acct-cutoff">Cut-off day (optional)</Label>
                   <Input
                     id="acct-cutoff"
                     type="number"
                     min={1}
                     max={31}
+                    placeholder="Optional"
                     value={acctCutoff}
                     onChange={(e) => setAcctCutoff(e.target.value)}
                     className="h-11 tabular-nums"
-                    required
                   />
                 </div>
                 <div className="space-y-1.5">

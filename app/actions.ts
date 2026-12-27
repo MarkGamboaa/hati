@@ -716,20 +716,27 @@ export async function renameHousehold(name: string): Promise<ActionResult> {
 export async function saveBillingAccount(raw: {
   id?: string;
   name: string;
-  cutoff_day: number;
+  cutoff_day?: number | null;
   due_day: number;
 }): Promise<ActionResult> {
   try {
     const input = billingAccountInput.parse(raw);
     const { supabase, member } = await context();
+    const cutoffDay = input.cutoff_day ?? null;
     const row = {
       household_id: member.household_id,
+      owner_member_id: member.id,
       name: input.name,
-      cutoff_day: input.cutoff_day,
+      cutoff_day: cutoffDay,
       due_day: input.due_day,
     };
     const { error } = input.id
-      ? await supabase.from("billing_accounts").update(row).eq("id", input.id).eq("household_id", member.household_id)
+      ? await supabase
+          .from("billing_accounts")
+          .update({ name: input.name, cutoff_day: cutoffDay, due_day: input.due_day })
+          .eq("id", input.id)
+          .eq("household_id", member.household_id)
+          .eq("owner_member_id", member.id)
       : await supabase.from("billing_accounts").insert(row);
     if (error) throw new Error(error.code === "23505" ? "An account with that name already exists." : error.message);
 
@@ -766,7 +773,8 @@ export async function deleteBillingAccount(rawId: string): Promise<ActionResult>
       .from("billing_accounts")
       .delete()
       .eq("id", id)
-      .eq("household_id", member.household_id);
+      .eq("household_id", member.household_id)
+      .eq("owner_member_id", member.id);
     if (error) throw new Error(error.message);
     return done();
   } catch (e) {

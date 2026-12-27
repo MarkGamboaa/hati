@@ -119,14 +119,14 @@
   }
 }
 
-/* Signature Hati Sunlit Coral-Rose Hero Card */
+/* Velvety Dusk-Rose Hero Card (To pay / balanced) */
 .hati-hero-coral {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, #ff5f3d 0%, #e63956 54%, #9b1d52 100%);
+  background: linear-gradient(135deg, #7c2d3b 0%, #5e2337 54%, #3c192b 100%);
   box-shadow:
-    0 18px 40px -16px rgba(224, 67, 34, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    0 14px 32px -14px rgba(124, 45, 59, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .hati-hero-coral::before {
@@ -135,19 +135,19 @@
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(circle at 88% 16%, rgba(254, 215, 170, 0.35), transparent 42%),
-    radial-gradient(circle at 10% 92%, rgba(251, 113, 133, 0.28), transparent 45%),
-    linear-gradient(112deg, transparent 48%, rgba(255, 255, 255, 0.12) 48.4%, rgba(255, 255, 255, 0.03) 49.4%, transparent 50%);
+    radial-gradient(circle at 86% 16%, rgba(253, 186, 116, 0.18), transparent 44%),
+    radial-gradient(circle at 12% 92%, rgba(244, 114, 182, 0.14), transparent 46%),
+    linear-gradient(112deg, transparent 48%, rgba(255, 255, 255, 0.06) 48.4%, transparent 49.6%);
 }
 
-/* Celebratory Emerald-Teal Hero Card when All Settled */
+/* Calm Deep Teal-Pine Hero Card (To collect / All settled) */
 .hati-hero-settled {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, #059669 0%, #0d9488 55%, #065f46 100%);
+  background: linear-gradient(135deg, #115e59 0%, #0f4c4c 55%, #12363a 100%);
   box-shadow:
-    0 18px 40px -16px rgba(5, 150, 105, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    0 14px 32px -14px rgba(17, 94, 89, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .hati-hero-settled::before {
@@ -156,19 +156,19 @@
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(circle at 86% 18%, rgba(167, 243, 208, 0.32), transparent 44%),
-    radial-gradient(circle at 12% 90%, rgba(190, 242, 100, 0.22), transparent 44%),
-    linear-gradient(112deg, transparent 48%, rgba(255, 255, 255, 0.11) 48.4%, transparent 49.6%);
+    radial-gradient(circle at 86% 18%, rgba(94, 234, 212, 0.18), transparent 44%),
+    radial-gradient(circle at 12% 90%, rgba(110, 231, 183, 0.12), transparent 44%),
+    linear-gradient(112deg, transparent 48%, rgba(255, 255, 255, 0.06) 48.4%, transparent 49.6%);
 }
 
-/* Vibrant Electric Violet Card for Installments */
+/* Velvety Dusk Violet Card for Installments */
 .hati-hero-violet {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, #6d28d9 0%, #4f46e5 55%, #312e81 100%);
+  background: linear-gradient(135deg, #3b2d6e 0%, #2c2357 55%, #1e193d 100%);
   box-shadow:
-    0 18px 40px -16px rgba(109, 40, 217, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    0 14px 32px -14px rgba(59, 45, 110, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .hati-hero-violet::before {
@@ -177,9 +177,9 @@
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(circle at 88% 14%, rgba(216, 180, 254, 0.32), transparent 44%),
-    radial-gradient(circle at 12% 92%, rgba(56, 189, 248, 0.24), transparent 45%),
-    linear-gradient(112deg, transparent 50%, rgba(255, 255, 255, 0.09) 50.4%, transparent 51.6%);
+    radial-gradient(circle at 88% 14%, rgba(196, 181, 253, 0.18), transparent 44%),
+    radial-gradient(circle at 12% 92%, rgba(125, 211, 252, 0.12), transparent 45%),
+    linear-gradient(112deg, transparent 50%, rgba(255, 255, 255, 0.05) 50.4%, transparent 51.6%);
 }
 
 .tabular-nums {

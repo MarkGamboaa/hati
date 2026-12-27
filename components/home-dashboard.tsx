@@ -412,7 +412,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         <div
           className={cn(
             "flex flex-col justify-between rounded-3xl p-6 text-white lg:col-span-8",
-            toPay === 0 && toCollect === 0 ? "hati-hero-settled" : "hati-hero-coral",
+            toPay === 0 ? "hati-hero-settled" : "hati-hero-coral",
           )}
         >
           <div className="relative z-10 flex items-start justify-between gap-4">
@@ -501,11 +501,11 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
           )}
         </div>
 
-        {/* Colorful Bento KPI Side Tiles */}
+        {/* Calm, Harmonized Bento KPI Side Tiles */}
         <div className="grid grid-cols-2 gap-3 lg:col-span-4 lg:grid-cols-1">
-          <div className="flex flex-col justify-between rounded-3xl border border-amber-500/20 bg-amber-50/80 p-4 dark:border-amber-400/20 dark:bg-amber-950/25">
+          <div className="flex flex-col justify-between rounded-3xl border border-border/80 bg-card p-4 shadow-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-amber-900/75 dark:text-amber-200/80">
+              <span className="text-xs font-medium text-muted-foreground">
                 {selectedAccount
                   ? selectedAccount.name
                   : group === "all"
@@ -518,8 +518,8 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                 className={cn(
                   "flex size-8 items-center justify-center rounded-2xl",
                   group === "allowance"
-                    ? "bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
-                    : "bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300",
+                    ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+                    : "bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300",
                 )}
               >
                 {group === "allowance" ? (
@@ -534,12 +534,12 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                 {money(group === "allowance" ? allowanceTotal : totalSpend)}
               </p>
               {selectedAccount?.due_day ? (
-                <p className="mt-0.5 text-[11px] font-medium text-amber-800/75 dark:text-amber-300/80">
+                <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
                   Due {ordinal(selectedAccount.due_day)}
                 </p>
               ) : group !== "allowance" && allowanceTotal > 0 ? (
-                <p className="mt-0.5 text-[11px] font-medium tabular-nums text-emerald-700 dark:text-emerald-300">
-                  Allowance · {money(allowanceTotal)}
+                <p className="mt-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+                  Allowance · <span className="text-positive">{money(allowanceTotal)}</span>
                 </p>
               ) : null}
             </div>
@@ -547,11 +547,11 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
 
           <NavLink
             href={`/installments?m=${cycle}`}
-            className="group flex flex-col justify-between rounded-3xl border border-violet-500/20 bg-violet-50/80 p-4 transition-colors hover:border-violet-500/35 dark:border-violet-400/20 dark:bg-violet-950/25"
+            className="group flex flex-col justify-between rounded-3xl border border-border/80 bg-card p-4 shadow-xs transition-colors hover:border-foreground/20"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-violet-900/75 dark:text-violet-200/80">Installments</span>
-              <span className="flex size-8 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-700 transition-transform group-hover:scale-105 dark:bg-violet-400/20 dark:text-violet-300">
+              <span className="text-xs font-medium text-muted-foreground">Installments</span>
+              <span className="flex size-8 items-center justify-center rounded-2xl bg-violet-500/12 text-violet-700 transition-transform group-hover:scale-105 dark:bg-violet-400/15 dark:text-violet-300">
                 <Layers className="size-4" aria-hidden="true" />
               </span>
             </div>
@@ -559,7 +559,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
               <p className="font-display text-2xl font-bold tracking-tight tabular-nums text-foreground">
                 {money(spayTotal)}
               </p>
-              <p className="mt-0.5 text-[11px] font-medium text-violet-800/75 dark:text-violet-300/80">
+              <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
                 {formatCycle(cycle)} plans
               </p>
             </div>

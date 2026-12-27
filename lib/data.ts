@@ -50,7 +50,7 @@ export const getHouseholdBase = cache(async () => {
       .overrideTypes<Member[], { merge: false }>(),
     supabase
       .from("billing_accounts")
-      .select("id, household_id, name, cutoff_day, due_day")
+      .select("id, household_id, owner_member_id, name, cutoff_day, due_day")
       .eq("household_id", hid)
       .order("name")
       .overrideTypes<BillingAccount[], { merge: false }>(),
@@ -82,7 +82,7 @@ export const getCycleData = cache(async (cycle: string, opts: { includeTemplates
       .overrideTypes<Member[], { merge: false }>(),
     supabase
       .from("billing_accounts")
-      .select("id, household_id, name, cutoff_day, due_day")
+      .select("id, household_id, owner_member_id, name, cutoff_day, due_day")
       .eq("household_id", hid)
       .order("name")
       .overrideTypes<BillingAccount[], { merge: false }>(),
@@ -140,7 +140,7 @@ export const getInstallments = cache(async () => {
       .overrideTypes<Member[], { merge: false }>(),
     supabase
       .from("billing_accounts")
-      .select("id, household_id, name, cutoff_day, due_day")
+      .select("id, household_id, owner_member_id, name, cutoff_day, due_day")
       .eq("household_id", hid)
       .order("name")
       .overrideTypes<BillingAccount[], { merge: false }>(),
@@ -187,7 +187,7 @@ export const getSettingsData = cache(async () => {
       .overrideTypes<Member[], { merge: false }>(),
     supabase
       .from("billing_accounts")
-      .select("id, household_id, name, cutoff_day, due_day")
+      .select("id, household_id, owner_member_id, name, cutoff_day, due_day")
       .eq("household_id", hid)
       .order("name")
       .overrideTypes<BillingAccount[], { merge: false }>(),

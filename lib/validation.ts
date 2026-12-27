@@ -74,7 +74,7 @@ export const inviteInput = z.object({
 export const billingAccountInput = z.object({
   id: id.optional(),
   name: z.string().trim().min(1, "Add an account name.").max(50),
-  cutoff_day: z.number().int().min(1).max(31),
+  cutoff_day: z.number().int().min(1).max(31).nullable().optional(),
   due_day: z.number().int().min(1).max(31),
 });
 

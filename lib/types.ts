@@ -38,6 +38,7 @@ export type Member = {
 export type BillingAccount = {
   id: string;
   household_id: string;
+  owner_member_id?: string | null;
   name: string;
   cutoff_day: number | null;
   due_day: number | null;

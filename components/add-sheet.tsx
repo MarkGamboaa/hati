@@ -111,9 +111,13 @@ function AddSheetBody({
   const [pending, startTransition] = useTransition();
 
   const owner = useMemo(() => members.find((m) => m.role === "owner") ?? viewer, [members, viewer]);
+  const myAccounts = useMemo(() => {
+    const owned = accounts.filter((a) => !a.owner_member_id || a.owner_member_id === viewer.id);
+    return owned.length > 0 ? owned : accounts;
+  }, [accounts, viewer.id]);
   const spayAccount = useMemo(
-    () => accounts.find((a) => /spay/i.test(a.name)) ?? accounts.find((a) => a.due_day !== null) ?? accounts[0] ?? null,
-    [accounts],
+    () => myAccounts.find((a) => /spay/i.test(a.name)) ?? myAccounts.find((a) => a.due_day !== null) ?? myAccounts[0] ?? null,
+    [myAccounts],
   );
   const defaultOther = useMemo(() => members.find((m) => m.id !== owner.id) ?? members[0], [members, owner.id]);
 
@@ -149,7 +153,7 @@ function AddSheetBody({
       fee: "",
       term_months: 3,
       already_paid: 0,
-      first_cycle_month: firstCycleForPurchase(spayAccount?.cutoff_day ?? 5),
+      first_cycle_month: firstCycleForPurchase(spayAccount?.cutoff_day ?? null),
       paid_by_member_id: viewer.id,
       billing_account_id: spayAccount?.id ?? "",
     },
@@ -499,7 +503,7 @@ function AddSheetBody({
                     ))}
                   </NativeSelect>
                 </div>
-                {accounts.length > 0 && (
+                {myAccounts.length > 0 && (
                   <div className="min-w-0 space-y-1.5">
                     <Label htmlFor="inst-account">Billing account</Label>
                     <NativeSelect
@@ -507,14 +511,14 @@ function AddSheetBody({
                       className="min-w-0"
                       {...installmentForm.register("billing_account_id", {
                         onChange: (e) => {
-                          const acct = accounts.find((a) => a.id === e.target.value);
+                          const acct = myAccounts.find((a) => a.id === e.target.value);
                           if (acct?.cutoff_day) {
                             installmentForm.setValue("first_cycle_month", firstCycleForPurchase(acct.cutoff_day));
                           }
                         },
                       })}
                     >
-                      {accounts.map((a) => (
+                      {myAccounts.map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.name}
                           {a.due_day ? ` (due ${ordinal(a.due_day)})` : ""}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { Check, ChevronDown, Minus, Pencil, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronDown, CreditCard, Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { deleteInstallmentPlan, setExpenseStatus, setInstallmentPaidCount, updateInstallmentPlan } from "@/app/actions";
 import { MonthSwitcher } from "@/components/month-switcher";
@@ -24,6 +24,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { PesoInput } from "@/components/ui/peso-input";
 import { Progress } from "@/components/ui/progress";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { compareCycles, dateInCycle, formatCycle, formatShortDate, ordinal, todayISO } from "@/lib/cycle";
 import { centavosToInput, formatPeso, parsePeso, sliceInstallments, sumCentavos } from "@/lib/money";
 import type { BillingAccount, Expense, InstallmentPlan, Member, SplitRule } from "@/lib/types";
@@ -162,6 +163,7 @@ function EditInstallmentForm({
 }
 
 export function InstallmentsView({ cycle, viewer, members, accounts, plans, slices }: Props) {
+  const [accountFilter, setAccountFilter] = useState<string>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingPlan, setEditingPlan] = useState<InstallmentPlan | null>(null);
   const [confirmDeletePlan, setConfirmDeletePlan] = useState<InstallmentPlan | null>(null);
@@ -192,6 +194,22 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
   const memberMap = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
 
+  const cycleAccounts = useMemo(
+    () => accounts.filter((a) => a.cutoff_day !== null || a.due_day !== null || /spay|card|credit|loan|bank/i.test(a.name)),
+    [accounts],
+  );
+  const dropdownAccounts = cycleAccounts.length > 0 ? cycleAccounts : accounts;
+  const hasUnassigned = useMemo(() => plans.some((p) => !p.billing_account_id), [plans]);
+  const selectedAccount = accountFilter !== "all" && accountFilter !== "__unassigned__"
+    ? accountMap.get(accountFilter) ?? null
+    : null;
+
+  const filteredSlices = useMemo(() => {
+    if (accountFilter === "all") return optimisticSlices;
+    if (accountFilter === "__unassigned__") return optimisticSlices.filter((s) => !s.billing_account_id);
+    return optimisticSlices.filter((s) => s.billing_account_id === accountFilter);
+  }, [optimisticSlices, accountFilter]);
+
   // Payer sees the full SPayLater bill they owe; split participants see their own share.
   const amountForViewer = useMemo(
     () => (s: Expense) =>
@@ -202,18 +220,18 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
   );
 
   const thisMonthTotal = useMemo(
-    () => sumCentavos(optimisticSlices.filter((s) => s.cycle_month === cycle).map(amountForViewer)),
-    [optimisticSlices, cycle, amountForViewer],
+    () => sumCentavos(filteredSlices.filter((s) => s.cycle_month === cycle).map(amountForViewer)),
+    [filteredSlices, cycle, amountForViewer],
   );
 
   const remainingTotal = useMemo(
     () =>
       sumCentavos(
-        optimisticSlices
+        filteredSlices
           .filter((s) => s.status !== "paid" && compareCycles(s.cycle_month, cycle) >= 0)
           .map(amountForViewer),
       ),
-    [optimisticSlices, cycle, amountForViewer],
+    [filteredSlices, cycle, amountForViewer],
   );
 
   const planCards = useMemo(() => {
@@ -226,6 +244,11 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
     }
 
     return plans
+      .filter((plan) => {
+        if (accountFilter === "all") return true;
+        if (accountFilter === "__unassigned__") return !plan.billing_account_id;
+        return plan.billing_account_id === accountFilter;
+      })
       .map((plan) => {
         const planSlices = (byPlan.get(plan.id) ?? []).sort((a, b) => (a.installment_no ?? 0) - (b.installment_no ?? 0));
         if (planSlices.length === 0) return null;
@@ -248,7 +271,7 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [plans, optimisticSlices, cycle, memberMap, amountForViewer]);
+  }, [plans, optimisticSlices, accountFilter, cycle, memberMap, amountForViewer]);
 
   const activePlans = planCards.filter((p) => !p.completed);
   const completedPlans = planCards.filter((p) => p.completed);
@@ -287,6 +310,47 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
         <MonthSwitcher cycle={cycle} />
       </header>
 
+      {dropdownAccounts.length > 0 && (
+        <div className="flex items-center gap-2">
+          <Select value={accountFilter} onValueChange={setAccountFilter}>
+            <SelectTrigger
+              aria-label="Filter by billing cycle"
+              className="h-10 w-full rounded-2xl border-border/80 bg-card px-3.5 text-sm font-medium shadow-xs sm:w-auto sm:min-w-64"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <CreditCard className="size-4 shrink-0 text-violet-600 dark:text-violet-300" aria-hidden="true" />
+                <SelectValue placeholder="All billing cycles" />
+              </span>
+            </SelectTrigger>
+            <SelectContent position="popper" align="start" className="rounded-2xl">
+              <SelectItem value="all" className="rounded-xl">
+                All billing cycles ({plans.length})
+              </SelectItem>
+              {dropdownAccounts.map((a) => {
+                const count = plans.filter((p) => p.billing_account_id === a.id).length;
+                return (
+                  <SelectItem key={a.id} value={a.id} className="rounded-xl">
+                    <span>{a.name}</span>
+                    {a.due_day ? (
+                      <span className="ml-1.5 text-xs text-muted-foreground">
+                        · Due {ordinal(a.due_day)} ({count})
+                      </span>
+                    ) : (
+                      <span className="ml-1.5 text-xs text-muted-foreground">({count})</span>
+                    )}
+                  </SelectItem>
+                );
+              })}
+              {hasUnassigned && (
+                <SelectItem value="__unassigned__" className="rounded-xl">
+                  Other plans
+                </SelectItem>
+              )}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
       {/* Electric Violet Summary Card */}
       <section className="hati-hero-violet rounded-3xl p-6 text-white">
         <div className="relative z-10 flex flex-wrap items-baseline gap-x-10 gap-y-4">
@@ -309,13 +373,22 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
             </p>
           </div>
         </div>
+        {selectedAccount && (
+          <div className="relative z-10 mt-4 border-t border-white/15 pt-3 text-xs text-violet-100/85">
+            <span className="font-semibold text-white">{selectedAccount.name}</span>
+            {selectedAccount.cutoff_day ? ` · Cut-off ${ordinal(selectedAccount.cutoff_day)}` : ""}
+            {selectedAccount.due_day ? ` · Due ${ordinal(selectedAccount.due_day)}` : ""}
+          </div>
+        )}
       </section>
 
       {activePlans.length === 0 ? (
-        <div className="space-y-1.5 rounded-xl border border-dashed border-border px-5 py-10 text-center">
-          <p className="text-sm font-medium text-foreground">No active installments</p>
+        <div className="space-y-1.5 rounded-3xl border border-dashed border-border px-5 py-10 text-center">
+          <p className="text-sm font-medium text-foreground">
+            {selectedAccount ? `No active plans under ${selectedAccount.name}` : "No active installments"}
+          </p>
           <p className="text-xs text-muted-foreground">
-            Tap New to track a multi-month SPayLater or credit card installment plan.
+            Tap Split something to track a multi-month SPayLater, MariBank, or credit card installment plan.
           </p>
         </div>
       ) : (
