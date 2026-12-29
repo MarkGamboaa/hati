@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { Check, ChevronDown, CreditCard, Minus, Pencil, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { deleteInstallmentPlan, setExpenseStatus, setInstallmentPaidCount, updateInstallmentPlan } from "@/app/actions";
 import { MonthSwitcher } from "@/components/month-switcher";
@@ -24,7 +24,6 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { PesoInput } from "@/components/ui/peso-input";
 import { Progress } from "@/components/ui/progress";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { compareCycles, dateInCycle, formatCycle, formatShortDate, ordinal, todayISO } from "@/lib/cycle";
 import { centavosToInput, formatPeso, parsePeso, sliceInstallments, sumCentavos } from "@/lib/money";
 import type { BillingAccount, Expense, InstallmentPlan, Member, SplitRule } from "@/lib/types";
@@ -311,43 +310,61 @@ export function InstallmentsView({ cycle, viewer, members, accounts, plans, slic
       </header>
 
       {dropdownAccounts.length > 0 && (
-        <div className="flex items-center gap-2">
-          <Select value={accountFilter} onValueChange={setAccountFilter}>
-            <SelectTrigger
-              aria-label="Filter by billing cycle"
-              className="h-10 w-full rounded-2xl border-border/80 bg-card px-3.5 text-sm font-medium shadow-xs sm:w-auto sm:min-w-64"
-            >
-              <span className="flex items-center gap-2 truncate">
-                <CreditCard className="size-4 shrink-0 text-violet-600 dark:text-violet-300" aria-hidden="true" />
-                <SelectValue placeholder="All billing cycles" />
-              </span>
-            </SelectTrigger>
-            <SelectContent position="popper" align="start" className="rounded-2xl">
-              <SelectItem value="all" className="rounded-xl">
-                All billing cycles ({plans.length})
-              </SelectItem>
-              {dropdownAccounts.map((a) => {
-                const count = plans.filter((p) => p.billing_account_id === a.id).length;
-                return (
-                  <SelectItem key={a.id} value={a.id} className="rounded-xl">
-                    <span>{a.name}</span>
-                    {a.due_day ? (
-                      <span className="ml-1.5 text-xs text-muted-foreground">
-                        · Due {ordinal(a.due_day)} ({count})
-                      </span>
-                    ) : (
-                      <span className="ml-1.5 text-xs text-muted-foreground">({count})</span>
-                    )}
-                  </SelectItem>
-                );
-              })}
-              {hasUnassigned && (
-                <SelectItem value="__unassigned__" className="rounded-xl">
-                  Other plans
-                </SelectItem>
+        <div
+          role="group"
+          aria-label="Filter by billing cycle"
+          className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 py-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
+        >
+          <button
+            type="button"
+            aria-pressed={accountFilter === "all"}
+            onClick={() => setAccountFilter("all")}
+            className={cn(
+              "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              accountFilter === "all"
+                ? "bg-foreground text-background shadow-xs"
+                : "border border-border bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <span>All</span>
+            <span className="tabular-nums opacity-70">{plans.length}</span>
+          </button>
+          {dropdownAccounts.map((a) => {
+            const active = accountFilter === a.id;
+            const count = plans.filter((p) => p.billing_account_id === a.id).length;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setAccountFilter(active ? "all" : a.id)}
+                className={cn(
+                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active
+                    ? "bg-foreground text-background shadow-xs"
+                    : "border border-border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span>{a.name}</span>
+                <span className="tabular-nums opacity-70">{count}</span>
+              </button>
+            );
+          })}
+          {hasUnassigned && (
+            <button
+              type="button"
+              aria-pressed={accountFilter === "__unassigned__"}
+              onClick={() => setAccountFilter(accountFilter === "__unassigned__" ? "all" : "__unassigned__")}
+              className={cn(
+                "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                accountFilter === "__unassigned__"
+                  ? "bg-foreground text-background shadow-xs"
+                  : "border border-border bg-card text-muted-foreground hover:text-foreground",
               )}
-            </SelectContent>
-          </Select>
+            >
+              <span>Other</span>
+            </button>
+          )}
         </div>
       )}
 

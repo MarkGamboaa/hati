@@ -380,6 +380,10 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
     [fullscreenMemberId, members],
   );
 
+  const handleCopyFullscreen = () => {
+    if (fullscreenMember) copySummary(fullscreenMember);
+  };
+
   const breakdownFor = (memberId: string) => {
     type Item = {
       id: string;
@@ -510,7 +514,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       <div
         role="group"
         aria-label="Filter expenses"
-        className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
+        className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 py-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
       >
         {filterTabs.map((t) => {
           const active = group === t.id;
@@ -524,7 +528,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                 "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 active
                   ? "bg-foreground text-background shadow-sm"
-                  : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+                  : "border border-border bg-card text-muted-foreground hover:text-foreground",
               )}
             >
               {t.label}
@@ -1099,7 +1103,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
 
                 <button
                   type="button"
-                  onClick={() => copySummary(fullscreenMember)}
+                  onClick={handleCopyFullscreen}
                   className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
                 >
                   {copiedId === fullscreenMember.id ? (

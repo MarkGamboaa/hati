@@ -213,17 +213,17 @@ export function HistoryView({ viewer, members, settlements }: Props) {
         <div
           role="group"
           aria-label="Filter payments"
-          className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
+          className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 py-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
         >
           <button
             type="button"
             aria-pressed={personId === "all"}
             onClick={() => setPersonId("all")}
             className={cn(
-              "inline-flex h-9 shrink-0 items-center rounded-full px-3 text-xs font-medium transition-colors",
+              "inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
               personId === "all"
-                ? "bg-foreground text-background"
-                : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+                ? "bg-foreground text-background shadow-xs"
+                : "border border-border bg-card text-muted-foreground hover:text-foreground",
             )}
           >
             All people
@@ -235,10 +235,10 @@ export function HistoryView({ viewer, members, settlements }: Props) {
               aria-pressed={personId === m.id}
               onClick={() => setPersonId(personId === m.id ? "all" : m.id)}
               className={cn(
-                "inline-flex h-9 shrink-0 items-center rounded-full px-3 text-xs font-medium transition-colors",
+                "inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 personId === m.id
-                  ? "bg-foreground text-background"
-                  : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+                  ? "bg-foreground text-background shadow-xs"
+                  : "border border-border bg-card text-muted-foreground hover:text-foreground",
               )}
             >
               {m.display_name}
@@ -255,10 +255,10 @@ export function HistoryView({ viewer, members, settlements }: Props) {
                   aria-pressed={method === m}
                   onClick={() => setMethod(method === m ? "all" : m)}
                   className={cn(
-                    "inline-flex h-9 shrink-0 items-center rounded-full px-3 text-xs font-medium transition-colors",
+                    "inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     method === m
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "border border-border bg-card text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {m}
