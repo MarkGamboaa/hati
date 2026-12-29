@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { ArrowLeft, Download, Search, Trash2, X } from "lucide-react";
+import { ArrowLeft, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { deleteSettlement } from "@/app/actions";
 import { PaymentMethodBadge } from "@/components/method-picker";
@@ -19,7 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCycle, formatShortDate, todayISO } from "@/lib/cycle";
-import { centavosToInput, formatPeso, sumCentavos } from "@/lib/money";
+import { formatPeso, sumCentavos } from "@/lib/money";
 import { SETTLEMENT_METHODS, type Member, type Settlement, type SettlementMethod } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -28,12 +28,6 @@ type Props = {
   members: Member[];
   settlements: Settlement[];
 };
-
-function escapeCsvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  if (/[",\r\n]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
-  return safe;
-}
 
 function manilaDateISO(iso: string): string {
   const d = new Date(iso);
@@ -111,60 +105,19 @@ export function HistoryView({ viewer, members, settlements }: Props) {
     });
   };
 
-  const handleExportCsv = () => {
-    if (filtered.length === 0) {
-      toast.info("No payments to export.");
-      return;
-    }
-    const header = ["Date", "Month", "From", "To", "Method", "Amount (PHP)", "Note"];
-    const rows = filtered.map((s) => [
-      s.settled_at ? manilaDateISO(s.settled_at) : "",
-      formatCycle(s.cycle_month),
-      memberMap.get(s.from_member_id)?.display_name ?? "Member",
-      memberMap.get(s.to_member_id)?.display_name ?? "Member",
-      s.method,
-      centavosToInput(s.amount_centavos).replace(/,/g, ""),
-      s.note ?? "",
-    ]);
-    const csv = [header, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\r\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `hati-payments-${todayISO()}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${filtered.length} ${filtered.length === 1 ? "payment" : "payments"}`);
-  };
-
   const hasFilters = personId !== "all" || method !== "all" || query.trim() !== "";
 
   return (
     <div className="space-y-5">
-      <header className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button asChild variant="ghost" size="icon-sm" className="-ml-2">
-            <NavLink href="/" aria-label="Back to Home">
-              <ArrowLeft className="size-4" />
-            </NavLink>
-          </Button>
-          <h1 className="truncate font-display text-2xl font-extrabold tracking-tight text-foreground">
-            Payment history
-          </h1>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={handleExportCsv}
-          disabled={filtered.length === 0}
-          className="h-9 shrink-0 rounded-full px-3.5 text-xs"
-        >
-          <Download className="size-3.5" aria-hidden="true" />
-          <span>Export CSV</span>
+      <header className="flex items-center gap-2">
+        <Button asChild variant="ghost" size="icon-sm" className="-ml-2">
+          <NavLink href="/" aria-label="Back to Home">
+            <ArrowLeft className="size-4" />
+          </NavLink>
         </Button>
+        <h1 className="truncate font-display text-2xl font-extrabold tracking-tight text-foreground">
+          Payment history
+        </h1>
       </header>
 
       {/* Summary KPI strip */}

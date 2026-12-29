@@ -287,7 +287,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
       >
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground">Payment history</p>
-          <p className="text-xs text-muted-foreground">Past settlements & CSV export</p>
+          <p className="text-xs text-muted-foreground">Past settlements</p>
         </div>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </NavLink>
