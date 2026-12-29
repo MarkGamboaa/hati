@@ -324,6 +324,27 @@ export async function setExpenseStatus(rawId: string, status: "paid" | "unpaid")
   }
 }
 
+export async function setExpensesStatusBatch(
+  rawIds: string[],
+  status: "paid" | "unpaid",
+): Promise<ActionResult<{ updated: number }>> {
+  try {
+    const ids = z.array(idInput).min(1).max(200).parse(rawIds);
+    const next = z.enum(["paid", "unpaid"]).parse(status);
+    const { supabase } = await context();
+    const { data, error } = await supabase
+      .from("expenses")
+      .update({ status: next })
+      .in("id", ids)
+      .neq("status", "draft")
+      .select("id");
+    if (error) throw new Error(error.message);
+    return done({ updated: data?.length ?? 0 });
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function updateExpense(rawId: string, raw: ExpenseInput): Promise<ActionResult> {
   try {
     const id = idInput.parse(rawId);

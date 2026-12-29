@@ -48,7 +48,7 @@ export function AppShell({ cycle, viewer, members, accounts, children }: Props) 
     },
     {
       href: `/bills${suffix}`,
-      label: "Bills",
+      label: "Expenses",
       Icon: ReceiptText,
       active: activePathname.startsWith("/bills"),
       badgeActive: "bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300",

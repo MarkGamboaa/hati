@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { Check, FilePenLine, HandCoins, Pencil, Repeat, Search, ShoppingBag, Sparkles, Trash2, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Check, CheckSquare, FilePenLine, HandCoins, Pencil, Repeat, Search, ShoppingBag, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { deleteExpense, generateMonthBills, setExpenseAmount, setExpenseStatus, updateExpense } from "@/app/actions";
+import { deleteExpense, generateMonthBills, setExpenseAmount, setExpensesStatusBatch, setExpenseStatus, updateExpense } from "@/app/actions";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { SplitEditor } from "@/components/split-editor";
 import { StatusBadge } from "@/components/status-badge";
@@ -214,9 +215,12 @@ function EditBillForm({
 }
 
 export function BillsView({ cycle, viewer, members, expenses, templates }: Props) {
+  const searchParams = useSearchParams();
   const [filter, setFilter] = useState<Filter>("all");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
   const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingBill, setEditingBill] = useState<Expense | null>(null);
   const [confirmDeleteBill, setConfirmDeleteBill] = useState<Expense | null>(null);
   const [generating, startGenerate] = useTransition();
@@ -230,8 +234,18 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
 
   const [optimisticBills, setOptimistic] = useOptimistic(
     baseBills,
-    (state: Expense[], action: { type: "status"; id: string; status: "paid" | "unpaid" } | { type: "delete"; id: string }) => {
+    (
+      state: Expense[],
+      action:
+        | { type: "status"; id: string; status: "paid" | "unpaid" }
+        | { type: "statusBatch"; ids: string[]; status: "paid" | "unpaid" }
+        | { type: "delete"; id: string },
+    ) => {
       if (action.type === "delete") return state.filter((e) => e.id !== action.id);
+      if (action.type === "statusBatch") {
+        const set = new Set(action.ids);
+        return state.map((e) => (set.has(e.id) ? { ...e, status: action.status } : e));
+      }
       return state.map((e) => (e.id === action.id ? { ...e, status: action.status } : e));
     },
   );
@@ -318,6 +332,45 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
       }));
   }, [filtered]);
 
+  const selectableBills = useMemo(
+    () =>
+      filtered.filter(
+        (b) => b.status !== "draft" && (b.created_by_member_id === viewer.id || b.paid_by_member_id === viewer.id),
+      ),
+    [filtered, viewer.id],
+  );
+
+  const activeSelectedIds = useMemo(
+    () => selectedIds.filter((id) => selectableBills.some((b) => b.id === id)),
+    [selectedIds, selectableBills],
+  );
+
+  const selectedBills = useMemo(
+    () => selectableBills.filter((b) => activeSelectedIds.includes(b.id)),
+    [selectableBills, activeSelectedIds],
+  );
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedIds([]);
+  };
+
+  const handleBatchStatus = (status: "paid" | "unpaid") => {
+    if (activeSelectedIds.length === 0) return;
+    const ids = [...activeSelectedIds];
+    exitSelectMode();
+    startMutate(async () => {
+      setOptimistic({ type: "statusBatch", ids, status });
+      const res = await setExpensesStatusBatch(ids, status);
+      if (!res.ok) toast.error(res.error);
+      else toast.success(`Marked ${ids.length} ${ids.length === 1 ? "item" : "items"} as ${status}`);
+    });
+  };
+
   const handleGenerate = () => {
     startGenerate(async () => {
       const res = await generateMonthBills(cycle);
@@ -356,15 +409,15 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
 
   const tabs: { id: Filter; label: string }[] = [
     { id: "all", label: "All" },
-    { id: "recurring", label: "Recurring" },
-    { id: "one_off", label: "One-Off" },
-    { id: "draft", label: "Draft" },
+    { id: "one_off", label: "Expenses" },
+    { id: "recurring", label: "Bills" },
+    ...(counts.draft > 0 || filter === "draft" ? [{ id: "draft" as const, label: "Draft" }] : []),
   ];
 
   return (
     <div className="space-y-5">
       <header className="flex items-center justify-between gap-2">
-        <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground">Bills</h1>
+        <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground">Expenses</h1>
         <MonthSwitcher cycle={cycle} />
       </header>
 
@@ -392,8 +445,11 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
       <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
         <div
           role="tablist"
-          aria-label="Filter bills"
-          className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1 md:inline-grid md:w-auto md:min-w-88"
+          aria-label="Filter expenses"
+          className={cn(
+            "grid gap-1 rounded-xl bg-muted p-1 md:inline-grid md:w-auto",
+            tabs.length === 4 ? "grid-cols-4 md:min-w-88" : "grid-cols-3 md:min-w-72",
+          )}
         >
           {tabs.map((t) => (
             <button
@@ -423,8 +479,8 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search bills…"
-              aria-label="Search bills"
+              placeholder="Search expenses…"
+              aria-label="Search expenses"
               className="h-9 rounded-xl bg-card pl-8 pr-8 text-xs"
             />
             {query && (
@@ -452,13 +508,32 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
             <span>Unpaid</span>
             {counts.unpaid > 0 && <span className="tabular-nums opacity-75">{counts.unpaid}</span>}
           </button>
+          {selectableBills.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={selectMode}
+              onClick={() => {
+                if (selectMode) exitSelectMode();
+                else setSelectMode(true);
+              }}
+              className={cn(
+                "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+                selectMode
+                  ? "border-foreground bg-foreground text-background"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <CheckSquare className="size-3.5" aria-hidden="true" />
+              <span>{selectMode ? "Done" : "Select"}</span>
+            </button>
+          )}
         </div>
       </div>
 
       {filtered.length === 0 ? (
         <div className="space-y-2 rounded-xl border border-dashed border-border px-5 py-10 text-center">
           <p className="text-sm font-medium text-foreground">
-            {query.trim() || unpaidOnly ? "No matching bills" : `No bills for ${formatCycle(cycle)}`}
+            {query.trim() || unpaidOnly ? "No matching expenses" : `No expenses for ${formatCycle(cycle)}`}
           </p>
           {query.trim() || unpaidOnly ? (
             <Button
@@ -518,14 +593,37 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                   : bill.category === "recurring"
                     ? "bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300"
                     : "bg-sky-500/15 text-sky-700 dark:bg-sky-400/20 dark:text-sky-300";
+            const isSelected = selectMode && activeSelectedIds.includes(bill.id);
             return (
-              <div key={bill.id} className="space-y-2.5 px-4 py-4 transition-colors hover:bg-muted/25">
+              <div
+                key={bill.id}
+                onClick={selectMode && canToggle ? () => toggleSelectId(bill.id) : undefined}
+                className={cn(
+                  "space-y-2.5 px-4 py-4 transition-colors",
+                  selectMode && canToggle ? "cursor-pointer" : "",
+                  isSelected ? "bg-primary/8" : "hover:bg-muted/25",
+                )}
+              >
                 {/* Top row: Category icon badge + Title + status on left, total amount on right */}
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-xl", categoryTone)}>
-                      <CategoryIcon className="size-4" aria-hidden="true" />
-                    </span>
+                    {selectMode && canToggle ? (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "flex size-6 shrink-0 items-center justify-center rounded-full border transition-colors",
+                          isSelected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-card text-transparent",
+                        )}
+                      >
+                        <Check className="size-3.5" strokeWidth={2.5} />
+                      </span>
+                    ) : (
+                      <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-xl", categoryTone)}>
+                        <CategoryIcon className="size-4" aria-hidden="true" />
+                      </span>
+                    )}
                     <span className="truncate text-sm font-semibold text-foreground">{bill.title}</span>
                     <StatusBadge status={isOverdue ? "overdue" : bill.status} />
                   </div>
@@ -557,7 +655,7 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                     {bill.notes && <p className="text-xs text-muted-foreground">{bill.notes}</p>}
                   </div>
 
-                  {(canToggle || canDelete) && (
+                  {!selectMode && (canToggle || canDelete) && (
                     <div className="flex shrink-0 items-center gap-1">
                       {canToggle && (
                         <>
@@ -613,6 +711,57 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
               </div>
             </section>
           ))}
+        </div>
+      )}
+
+      {selectMode && (
+        <div className="fixed inset-x-4 bottom-24 z-40 mx-auto flex max-w-lg items-center justify-between gap-2 rounded-2xl border border-border bg-card/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md md:bottom-6 md:left-64 md:right-8 md:max-w-xl">
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            <span className="font-semibold tabular-nums text-foreground">
+              {activeSelectedIds.length} selected
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const unpaidIds = selectableBills.filter((b) => b.status !== "paid").map((b) => b.id);
+                const target = unpaidIds.length > 0 ? unpaidIds : selectableBills.map((b) => b.id);
+                const allPicked = target.every((id) => activeSelectedIds.includes(id));
+                setSelectedIds(allPicked ? [] : target);
+              }}
+              className="truncate font-medium text-primary hover:underline"
+            >
+              {(() => {
+                const unpaidIds = selectableBills.filter((b) => b.status !== "paid").map((b) => b.id);
+                const target = unpaidIds.length > 0 ? unpaidIds : selectableBills.map((b) => b.id);
+                const allPicked = target.length > 0 && target.every((id) => activeSelectedIds.includes(id));
+                if (allPicked) return "Clear";
+                return unpaidIds.length > 0 ? `All unpaid (${unpaidIds.length})` : "Select all";
+              })()}
+            </button>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {selectedBills.some((b) => b.status === "paid") && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 rounded-full px-3 text-xs"
+                onClick={() => handleBatchStatus("unpaid")}
+              >
+                Unpay
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              disabled={activeSelectedIds.length === 0}
+              className="h-8 rounded-full px-3.5 text-xs"
+              onClick={() => handleBatchStatus("paid")}
+            >
+              <Check className="size-3.5" aria-hidden="true" />
+              <span>Mark paid</span>
+            </Button>
+          </div>
         </div>
       )}
 

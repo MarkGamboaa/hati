@@ -45,7 +45,7 @@ function categoryGroup(e: Expense, accounts: Map<string, BillingAccount>): { key
   }
   if (isAllowanceExpense(e)) return { key: "allowance", label: "Allowance" };
   if (e.category === "recurring") return { key: "recurring", label: "Bills" };
-  return { key: "one_off", label: "One-Off" };
+  return { key: "one_off", label: "Expenses" };
 }
 
 function itemLabel(e: Expense): string {

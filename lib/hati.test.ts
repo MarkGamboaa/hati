@@ -229,7 +229,7 @@ describe("summary", () => {
       [
         "Dec 2026 Breakdown — Sister",
         "",
-        "One-Off (₱7,221.50)",
+        "Expenses (₱7,221.50)",
         "  Full (₱5,999.00)",
         "  • Ikea Bedframe: ₱5,999.00",
         "  50/50 (₱1,222.50)",

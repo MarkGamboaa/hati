@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
-import { ArrowRight, Check, ChevronDown, Copy, CreditCard, Eye, EyeOff, HandCoins, Layers, ReceiptText, Trash2, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Copy, CreditCard, ExternalLink, Eye, EyeOff, HandCoins, Layers, Maximize2, ReceiptText, Repeat, ShoppingBag, Trash2, Wallet } from "lucide-react";
 import { toast } from "sonner";
-import { deleteSettlement, recordSettlement } from "@/app/actions";
+import { deleteSettlement, recordSettlement, setExpenseStatus } from "@/app/actions";
 import { MemberAvatar } from "@/components/member-avatar";
 import { PaymentMethodBadge } from "@/components/method-picker";
 import { MonthSwitcher } from "@/components/month-switcher";
@@ -47,6 +47,8 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
   const [settlePreset, setSettlePreset] = useState<SettlePreset | null>(null);
   const [settleOpen, setSettleOpen] = useState(false);
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+  const [fullscreenMemberId, setFullscreenMemberId] = useState<string | null>(null);
+  const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteSettlement, setConfirmDeleteSettlement] = useState<Settlement | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -58,6 +60,15 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
     };
   }, []);
 
+  useEffect(() => {
+    if (!fullscreenMemberId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !selectedExpenseId) setFullscreenMemberId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fullscreenMemberId, selectedExpenseId]);
+
   const [optSettlements, applySettlement] = useOptimistic(
     settlements,
     (state: Settlement[], action: { type: "add"; item: Settlement } | { type: "delete"; id: string }) => {
@@ -68,7 +79,13 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
 
   const [optExpenses, applyExpense] = useOptimistic(
     expenses,
-    (state: Expense[], action: { type: "markPaid"; ids: string[] }) => {
+    (
+      state: Expense[],
+      action: { type: "markPaid"; ids: string[] } | { type: "setStatus"; id: string; status: "paid" | "unpaid" },
+    ) => {
+      if (action.type === "setStatus") {
+        return state.map((e) => (e.id === action.id ? { ...e, status: action.status } : e));
+      }
       const set = new Set(action.ids);
       return state.map((e) => (set.has(e.id) ? { ...e, status: "paid" } : e));
     },
@@ -228,7 +245,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
     if (cycleAccounts.length !== 1) items.push({ id: "installment", label: "Installments" });
     items.push({ id: "recurring", label: "Bills" });
     if (hasAllowance) items.push({ id: "allowance", label: "Allowance" });
-    items.push({ id: "one_off", label: "One-Off" });
+    items.push({ id: "one_off", label: "Expenses" });
     return items;
   }, [cycleAccounts, hasAllowance]);
 
@@ -337,9 +354,30 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
     return map;
   }, [otherMembers, filteredExpenses, viewer.id]);
 
+  const toggleSelectedExpensePaid = (exp: Expense) => {
+    if (exp.status === "draft") return;
+    const next = exp.status === "paid" ? "unpaid" : "paid";
+    startTransition(async () => {
+      applyExpense({ type: "setStatus", id: exp.id, status: next });
+      const res = await setExpenseStatus(exp.id, next);
+      if (!res.ok) toast.error(res.error);
+    });
+  };
+
+  const selectedExpense = useMemo(
+    () => (selectedExpenseId ? optExpenses.find((e) => e.id === selectedExpenseId) ?? null : null),
+    [selectedExpenseId, optExpenses],
+  );
+
+  const fullscreenMember = useMemo(
+    () => (fullscreenMemberId ? members.find((m) => m.id === fullscreenMemberId) ?? null : null),
+    [fullscreenMemberId, members],
+  );
+
   const breakdownFor = (memberId: string) => {
     type Item = {
       id: string;
+      expense: Expense;
       title: string;
       splitTag: string;
       meta: string | null;
@@ -380,7 +418,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         label = "Bills";
       } else {
         key = "one_off";
-        label = "One-Off";
+        label = "Expenses";
       }
 
       const share = Math.abs(signed);
@@ -405,6 +443,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
 
       addItem(key, label, {
         id: e.id,
+        expense: e,
         title: e.title,
         splitTag,
         meta,
@@ -743,6 +782,22 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                           <p className="text-muted-foreground">No items in this month.</p>
                         ) : (
                           <div className="space-y-3">
+                            <div className="flex items-center justify-between gap-2 border-b border-border/50 pb-2">
+                              <span className="text-[11px] font-medium text-muted-foreground">
+                                {(() => {
+                                  const count = detail.groups.reduce((acc, g) => acc + g.items.length, 0);
+                                  return `${count} ${count === 1 ? "item" : "items"}`;
+                                })()}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setFullscreenMemberId(m.id)}
+                                className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                              >
+                                <Maximize2 className="size-3" aria-hidden="true" />
+                                <span>Full view</span>
+                              </button>
+                            </div>
                             {detail.groups.map((g) => (
                               <div key={g.label} className="space-y-2">
                                 <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
@@ -756,7 +811,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                                 </div>
                                 <div className="space-y-2.5">
                                   {g.subgroups.map((sg) => (
-                                    <div key={sg.tag} className="space-y-1">
+                                    <div key={sg.tag} className="space-y-0.5">
                                       {g.subgroups.length > 1 && (
                                         <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">
                                           <span>{sg.tag}</span>
@@ -768,7 +823,12 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                                         </div>
                                       )}
                                       {sg.items.map((item) => (
-                                        <div key={item.id} className="flex items-center justify-between gap-3 py-0.5">
+                                        <button
+                                          key={item.id}
+                                          type="button"
+                                          onClick={() => setSelectedExpenseId(item.id)}
+                                          className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/60"
+                                        >
                                           <div className="flex min-w-0 items-center gap-1.5">
                                             <span className="truncate text-foreground">{item.title}</span>
                                             {item.meta && (
@@ -790,7 +850,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                                               ? "₱••••"
                                               : `${item.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(item.amount))}`}
                                           </span>
-                                        </div>
+                                        </button>
                                       ))}
                                     </div>
                                   ))}
@@ -835,7 +895,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-medium text-muted-foreground">Due</h2>
               <NavLink href={`/bills?m=${cycle}`} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-                Bills <ArrowRight className="size-3" />
+                Expenses <ArrowRight className="size-3" />
               </NavLink>
             </div>
 
@@ -914,7 +974,12 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
 
           {optSettlements.length > 0 && (
             <section className="space-y-2.5">
-              <h2 className="text-xs font-medium text-muted-foreground">Payments</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-medium text-muted-foreground">Payments</h2>
+                <NavLink href="/history" className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+                  History <ArrowRight className="size-3" />
+                </NavLink>
+              </div>
               <div className="divide-y divide-border overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
                 {optSettlements.map((s) => {
                   const from = memberMap.get(s.from_member_id)?.display_name ?? "Member";
@@ -972,6 +1037,426 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         preset={settlePreset}
         onOptimisticSubmit={handleOptimisticSettle}
       />
+
+      {/* Full-Screen Person Breakdown */}
+      {fullscreenMember && (() => {
+        const pair = ledger.pairs.find(
+          (p) =>
+            (p.from === viewer.id && p.to === fullscreenMember.id) ||
+            (p.from === fullscreenMember.id && p.to === viewer.id),
+        );
+        const viewerOwes = pair ? pair.from === viewer.id && pair.amount > 0 : false;
+        const owesViewer = pair ? pair.to === viewer.id && pair.amount > 0 : false;
+        const detail = breakdownFor(fullscreenMember.id);
+
+        let theyOweTotal = 0;
+        let youOweTotal = 0;
+        for (const g of detail.groups) {
+          for (const item of g.items) {
+            if (item.amount > 0) theyOweTotal += item.amount;
+            else youOweTotal += Math.abs(item.amount);
+          }
+        }
+        const paidTotal = detail.payments.reduce((acc, p) => acc + Math.abs(p.amount), 0);
+
+        const heroGradient = viewerOwes
+          ? "from-[#5c1d24] via-[#3c151c] to-[#1e1017] text-white"
+          : owesViewer
+            ? "from-[#0f5143] via-[#0d3b34] to-[#0f1f21] text-white"
+            : "from-[#164a3e] via-[#12322d] to-[#121920] text-white";
+
+        const badgeDot = viewerOwes ? "bg-rose-400" : "bg-emerald-400";
+        const badgeLabel = owesViewer ? "Owes you" : viewerOwes ? "You owe" : "All settled";
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${fullscreenMember.display_name} breakdown`}
+            className="fixed inset-0 z-50 flex flex-col bg-background"
+          >
+            {/* Clean Minimal Top Nav */}
+            <header className="sticky top-0 z-10 border-b border-border/60 bg-background/90 backdrop-blur-md">
+              <div className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between gap-3 px-4">
+                <button
+                  type="button"
+                  onClick={() => setFullscreenMemberId(null)}
+                  className="-ml-2 inline-flex h-10 items-center gap-1.5 rounded-full px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <ArrowLeft className="size-4" aria-hidden="true" />
+                  <span>Back</span>
+                </button>
+
+                <span className="text-xs font-medium tracking-tight text-muted-foreground">
+                  {formatCycle(cycle)}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => copySummary(fullscreenMember)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  {copiedId === fullscreenMember.id ? (
+                    <Check className="size-3.5 text-positive" aria-hidden="true" />
+                  ) : (
+                    <Copy className="size-3.5" aria-hidden="true" />
+                  )}
+                  <span>{copiedId === fullscreenMember.id ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
+            </header>
+
+            <div className="flex-1 overflow-y-auto">
+              <div className="mx-auto w-full max-w-2xl space-y-6 px-4 pt-5 pb-14">
+                {/* Person Balance Hero Card (matches Home gradient hero) */}
+                <section
+                  className={cn(
+                    "relative overflow-hidden rounded-3xl bg-gradient-to-br p-5 shadow-md",
+                    heroGradient,
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <MemberAvatar
+                        name={fullscreenMember.display_name}
+                        src={fullscreenMember.avatar_url}
+                        className="size-11 ring-white/20"
+                      />
+                      <div className="min-w-0">
+                        <h2 className="truncate font-display text-lg font-bold tracking-tight text-white">
+                          {fullscreenMember.display_name}
+                        </h2>
+                        <span className="mt-0.5 inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2 py-0.5 text-[11px] font-medium text-white/90">
+                          <span className={cn("size-1.5 rounded-full", badgeDot)} />
+                          {badgeLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    {pair && pair.amount > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-10 shrink-0 rounded-full bg-white px-4 text-xs font-semibold text-zinc-950 shadow-sm hover:bg-white/90"
+                        onClick={() => openSettle(pair.from, pair.to, pair.amount)}
+                      >
+                        Settle
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="mt-5">
+                    <p className="font-display text-4xl font-extrabold tracking-tight tabular-nums text-white">
+                      {pair && pair.amount > 0 ? money(pair.amount) : money(0)}
+                    </p>
+                  </div>
+
+                  {(theyOweTotal > 0 || youOweTotal > 0 || paidTotal > 0) && (
+                    <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-white/12 pt-3.5 text-xs">
+                      <div>
+                        <p className="text-[11px] text-white/65">{fullscreenMember.display_name} owes</p>
+                        <p className="mt-0.5 font-semibold tabular-nums text-emerald-300">
+                          {theyOweTotal > 0 ? `+${money(theyOweTotal)}` : money(0)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-white/65">
+                          {youOweTotal > 0 ? "You owe" : "Payments"}
+                        </p>
+                        <p
+                          className={cn(
+                            "mt-0.5 font-semibold tabular-nums",
+                            youOweTotal > 0 ? "text-rose-300" : "text-white/90",
+                          )}
+                        >
+                          {youOweTotal > 0 ? `-${money(youOweTotal)}` : money(paidTotal)}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Grouped Itemized Sections */}
+                {detail.groups.length === 0 && detail.payments.length === 0 ? (
+                  <div className="rounded-3xl border border-dashed border-border px-5 py-12 text-center text-sm text-muted-foreground">
+                    No items shared in {formatCycle(cycle)}.
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {detail.groups.map((g) => (
+                      <section key={g.label} className="space-y-2">
+                        <div className="flex items-center justify-between px-1 text-xs font-medium text-muted-foreground">
+                          <span className="inline-flex items-center gap-2">
+                            <span>
+                              {g.label}
+                              {g.subgroups.length === 1 ? ` · ${g.subgroups[0].tag}` : ""}
+                            </span>
+                            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-semibold tabular-nums text-foreground/80">
+                              {g.items.length}
+                            </span>
+                          </span>
+                          <span
+                            className={cn(
+                              "font-semibold tabular-nums",
+                              g.subtotal > 0 ? "text-positive" : g.subtotal < 0 ? "text-negative" : "text-foreground",
+                            )}
+                          >
+                            {masked
+                              ? "₱••••"
+                              : `${g.subtotal > 0 ? "+" : g.subtotal < 0 ? "-" : ""}${formatPeso(Math.abs(g.subtotal))}`}
+                          </span>
+                        </div>
+
+                        <div className="divide-y divide-border overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
+                          {g.subgroups.map((sg) => (
+                            <div key={sg.tag} className="divide-y divide-border/60">
+                              {g.subgroups.length > 1 && (
+                                <div className="flex items-center justify-between bg-muted/35 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                  <span>{sg.tag}</span>
+                                  <span className="tabular-nums text-foreground/80">
+                                    {masked ? "₱••••" : `${sg.subtotal < 0 ? "-" : ""}${formatPeso(Math.abs(sg.subtotal))}`}
+                                  </span>
+                                </div>
+                              )}
+                              {sg.items.map((item) => {
+                                const exp = item.expense;
+                                const isInst = exp.category === "installment";
+                                const isAllow = isAllowanceExpense(exp);
+                                const Icon = isInst
+                                  ? CreditCard
+                                  : isAllow
+                                    ? HandCoins
+                                    : exp.category === "recurring"
+                                      ? Repeat
+                                      : ShoppingBag;
+                                const tone = isInst
+                                  ? "bg-violet-500/15 text-violet-700 dark:bg-violet-400/20 dark:text-violet-300"
+                                  : isAllow
+                                    ? "bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
+                                    : exp.category === "recurring"
+                                      ? "bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300"
+                                      : "bg-sky-500/15 text-sky-700 dark:bg-sky-400/20 dark:text-sky-300";
+
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => setSelectedExpenseId(item.id)}
+                                    className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/35"
+                                  >
+                                    <div className="flex min-w-0 items-center gap-3">
+                                      <span
+                                        className={cn(
+                                          "flex size-9 shrink-0 items-center justify-center rounded-xl",
+                                          tone,
+                                        )}
+                                      >
+                                        <Icon className="size-4" aria-hidden="true" />
+                                      </span>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="truncate text-sm font-semibold text-foreground">
+                                            {item.title}
+                                          </span>
+                                          {item.paid && (
+                                            <span className="shrink-0 rounded-full bg-positive-subtle px-1.5 py-0.5 text-[10px] font-medium text-positive">
+                                              Paid
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                          {[item.meta, item.splitTag].filter(Boolean).join(" · ")}
+                                        </p>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                      <span
+                                        className={cn(
+                                          "text-sm font-semibold tabular-nums",
+                                          item.amount > 0 ? "text-positive" : "text-negative",
+                                        )}
+                                      >
+                                        {masked
+                                          ? "₱••••"
+                                          : `${item.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(item.amount))}`}
+                                      </span>
+                                      <ChevronRight className="size-4 text-muted-foreground/50" aria-hidden="true" />
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    ))}
+
+                    {detail.payments.length > 0 && (
+                      <section className="space-y-2">
+                        <div className="flex items-center justify-between px-1 text-xs font-medium text-muted-foreground">
+                          <span className="inline-flex items-center gap-2">
+                            <span>Payments</span>
+                            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-semibold tabular-nums text-foreground/80">
+                              {detail.payments.length}
+                            </span>
+                          </span>
+                        </div>
+                        <div className="divide-y divide-border overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
+                          {detail.payments.map((p) => (
+                            <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-3.5 text-sm">
+                              <div className="flex min-w-0 items-center gap-3">
+                                <PaymentMethodBadge method={p.method} className="size-9 rounded-xl" />
+                                <div className="min-w-0">
+                                  <p className="truncate font-medium text-foreground">{p.title}</p>
+                                  {p.meta && <p className="text-xs text-muted-foreground">{p.meta}</p>}
+                                </div>
+                              </div>
+                              <span className="shrink-0 font-semibold tabular-nums text-muted-foreground">
+                                {masked ? "₱••••" : `${p.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(p.amount))}`}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Quick Detail Pop-up for any clicked expense */}
+      <AlertDialog
+        open={selectedExpense !== null}
+        onOpenChange={(open) => !open && setSelectedExpenseId(null)}
+      >
+        <AlertDialogContent className="z-[70] max-w-sm rounded-2xl border-border bg-card p-5">
+          {selectedExpense && (() => {
+            const exp = selectedExpense;
+            const payer = memberMap.get(exp.paid_by_member_id)?.display_name ?? "Member";
+            const acct = exp.billing_account_id ? accountMap.get(exp.billing_account_id) : null;
+            const isOverdue = exp.status !== "draft" && exp.status !== "paid" && exp.due_date !== null && today > exp.due_date;
+            const canToggle =
+              exp.status !== "draft" &&
+              (exp.created_by_member_id === viewer.id || exp.paid_by_member_id === viewer.id);
+            const targetHref =
+              exp.category === "installment"
+                ? `/installments?m=${cycle}`
+                : `/bills?m=${cycle}&q=${encodeURIComponent(exp.title)}`;
+
+            return (
+              <>
+                <AlertDialogHeader className="text-left sm:place-items-start">
+                  <div className="flex w-full items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <AlertDialogTitle className="truncate text-base">{exp.title}</AlertDialogTitle>
+                      <AlertDialogDescription className="mt-0.5 text-xs">
+                        {acct
+                          ? `${acct.name}${exp.installment_no && exp.installment_total ? ` · ${exp.installment_no}/${exp.installment_total}` : ""}`
+                          : isAllowanceExpense(exp)
+                            ? "Allowance"
+                            : exp.category === "recurring"
+                              ? "Recurring bill"
+                              : "One-off expense"}
+                      </AlertDialogDescription>
+                    </div>
+                    <StatusBadge status={isOverdue ? "overdue" : exp.status} />
+                  </div>
+                </AlertDialogHeader>
+
+                <div className="space-y-3 text-sm">
+                  <div className="flex items-baseline justify-between rounded-xl bg-muted/50 px-3.5 py-2.5">
+                    <span className="text-xs text-muted-foreground">Total amount</span>
+                    <span className="font-display text-lg font-bold tabular-nums text-foreground">
+                      {money(exp.total_centavos)}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1 text-xs text-muted-foreground">
+                    <div className="flex justify-between">
+                      <span>Paid by</span>
+                      <span className="font-medium text-foreground">{payer}</span>
+                    </div>
+                    {exp.due_date && (
+                      <div className="flex justify-between">
+                        <span>Due date</span>
+                        <span className="font-medium text-foreground">{formatShortDate(exp.due_date)}</span>
+                      </div>
+                    )}
+                    {exp.notes && (
+                      <div className="flex justify-between gap-4">
+                        <span>Note</span>
+                        <span className="text-right text-foreground">{exp.notes}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {exp.expense_splits.length > 0 && (
+                    <div className="space-y-1.5 border-t border-border pt-3">
+                      <p className="text-[11px] font-medium text-muted-foreground">Split</p>
+                      <div className="space-y-1">
+                        {exp.expense_splits.map((s) => (
+                          <div key={s.member_id} className="flex items-center justify-between text-xs">
+                            <span className="text-foreground">
+                              {memberMap.get(s.member_id)?.display_name ?? "Member"}
+                            </span>
+                            <span className="font-medium tabular-nums text-foreground">
+                              {money(s.owed_centavos)}{" "}
+                              <span className="text-muted-foreground">
+                                ({shareLabel(s.owed_centavos, exp.total_centavos)})
+                              </span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <AlertDialogFooter className="mt-1 flex-col gap-2 sm:flex-row sm:justify-between">
+                  <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
+                    <NavLink
+                      href={targetHref}
+                      onClick={() => {
+                        setSelectedExpenseId(null);
+                        setFullscreenMemberId(null);
+                      }}
+                    >
+                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                      <span>{exp.category === "installment" ? "Open in Plans" : "Open in Expenses"}</span>
+                    </NavLink>
+                  </Button>
+                  <div className="flex gap-2">
+                    {canToggle && (
+                      <Button
+                        type="button"
+                        variant={exp.status === "paid" ? "outline" : "default"}
+                        size="sm"
+                        className="flex-1 sm:flex-initial"
+                        onClick={() => toggleSelectedExpensePaid(exp)}
+                      >
+                        <Check className="size-3.5" aria-hidden="true" />
+                        <span>{exp.status === "paid" ? "Unpay" : "Mark paid"}</span>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedExpenseId(null)}
+                    >
+                      Close
+                    </Button>
+                  </div>
+                </AlertDialogFooter>
+              </>
+            );
+          })()}
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={confirmDeleteSettlement !== null}

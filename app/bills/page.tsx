@@ -7,7 +7,7 @@ import { resolveCycleParam } from "@/lib/cycle";
 import { getCycleData } from "@/lib/data";
 
 export const metadata: Metadata = {
-  title: "Bills",
+  title: "Expenses",
 };
 
 type Props = {

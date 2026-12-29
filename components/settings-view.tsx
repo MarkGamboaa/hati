@@ -280,6 +280,18 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </NavLink>
 
+      {/* Payment history link */}
+      <NavLink
+        href="/history"
+        className="flex items-center justify-between gap-3 rounded-3xl border border-border/80 bg-card p-4 shadow-xs transition-colors hover:bg-muted/30"
+      >
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">Payment history</p>
+          <p className="text-xs text-muted-foreground">Past settlements & CSV export</p>
+        </div>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+      </NavLink>
+
       {/* Household */}
       {isOwner && (
         <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-4 shadow-xs">

@@ -217,3 +217,40 @@ export const getSettingsData = cache(async () => {
     invites: invites.data ?? [],
   };
 });
+
+export const getPaymentHistory = cache(async () => {
+  const { supabase, member } = await getViewer();
+  const hid = member.household_id;
+  const [household, members, accounts, settlements] = await Promise.all([
+    supabase.from("households").select("id, name").eq("id", hid).single<Household>(),
+    supabase
+      .from("members")
+      .select("id, household_id, auth_user_id, email, display_name, role, avatar_url, sort_order")
+      .eq("household_id", hid)
+      .order("sort_order")
+      .order("created_at")
+      .overrideTypes<Member[], { merge: false }>(),
+    supabase
+      .from("billing_accounts")
+      .select("id, household_id, owner_member_id, name, cutoff_day, due_day")
+      .eq("household_id", hid)
+      .order("name")
+      .overrideTypes<BillingAccount[], { merge: false }>(),
+    supabase
+      .from("settlements")
+      .select("id, household_id, from_member_id, to_member_id, amount_centavos, cycle_month, method, settled_at, note, created_by_member_id")
+      .eq("household_id", hid)
+      .order("cycle_month", { ascending: false })
+      .order("settled_at", { ascending: false })
+      .overrideTypes<Settlement[], { merge: false }>(),
+  ]);
+  if (members.error) throw new Error(members.error.message);
+  if (settlements.error) throw new Error(settlements.error.message);
+  return {
+    viewer: member,
+    household: household.data ?? { id: hid, name: "Home" },
+    members: members.data ?? [],
+    accounts: accounts.data ?? [],
+    settlements: settlements.data ?? [],
+  };
+});
