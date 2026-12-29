@@ -9,6 +9,7 @@ const BANK_META: Partial<Record<SettlementMethod, { src: string; bg: string }>> 
   GCash: { src: "/icons/banks/gcash.png", bg: "bg-[#007DFE]" },
   Maya: { src: "/icons/banks/maya.png", bg: "bg-black" },
   MariBank: { src: "/icons/banks/maribank.jpg", bg: "bg-white" },
+  GoTyme: { src: "/icons/banks/gotyme.png", bg: "bg-[#00F0FF]" },
 };
 
 export function PaymentMethodBadge({
@@ -113,7 +114,7 @@ export function MethodPicker({
   };
 
   return (
-    <div className="grid grid-cols-5 gap-2.5" role="radiogroup" aria-label="Payment method">
+    <div className="grid grid-cols-6 gap-2" role="radiogroup" aria-label="Payment method">
       {SETTLEMENT_METHODS.map((m, idx) => {
         const active = value === m;
         const bank = BANK_META[m];

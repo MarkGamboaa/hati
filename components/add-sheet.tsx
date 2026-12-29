@@ -1,13 +1,22 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { Plus } from "lucide-react";
 import { toast } from "sonner";
-import { createExpense, createInstallment, recordSettlement } from "@/app/actions";
+import { createExpense, createInstallment, recordSettlement, saveBillingAccount } from "@/app/actions";
 import { MethodPicker } from "@/components/method-picker";
 import { SplitEditor } from "@/components/split-editor";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
@@ -70,7 +79,7 @@ const settleFormSchema = z
       const c = parsePeso(v);
       return c !== null && c > 0;
     }, "Enter an amount above ₱0.00."),
-    method: z.enum(["GCash", "Maya", "MariBank", "Bank Transfer", "Cash"]),
+    method: z.enum(["GCash", "Maya", "MariBank", "GoTyme", "Bank Transfer", "Cash"]),
     note: z.string().max(280).optional(),
   })
   .refine((v) => v.from_member_id !== v.to_member_id, {
@@ -79,6 +88,51 @@ const settleFormSchema = z
   });
 
 const TERMS = [1, 3, 6, 12] as const;
+
+type AddDraft = {
+  tab?: AddSheetTab;
+  expense?: Partial<z.infer<typeof expenseFormSchema>>;
+  expenseSplit?: SplitRule;
+  installment?: Partial<z.infer<typeof installmentFormSchema>>;
+  installmentSplit?: SplitRule;
+};
+
+function draftKey(viewerId: string) {
+  return `hati:add-draft:${viewerId}`;
+}
+
+function readDraft(viewerId: string): AddDraft | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(draftKey(viewerId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AddDraft;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(viewerId: string, draft: AddDraft | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!draft) {
+      window.localStorage.removeItem(draftKey(viewerId));
+      return;
+    }
+    window.localStorage.setItem(draftKey(viewerId), JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota / private-mode errors.
+  }
+}
+
+function hasExpenseContent(v?: Partial<z.infer<typeof expenseFormSchema>>) {
+  return Boolean(v?.title?.trim() || v?.amount?.trim() || v?.notes?.trim());
+}
+
+function hasInstallmentContent(v?: Partial<z.infer<typeof installmentFormSchema>>) {
+  return Boolean(v?.title?.trim() || v?.amount?.trim() || v?.fee?.trim());
+}
 
 export function AddSheet({ open, onOpenChange, defaultTab = "expense", cycle, viewer, members, accounts }: Props) {
   return (
@@ -107,55 +161,96 @@ function AddSheetBody({
   accounts,
   onClose,
 }: Omit<Props, "open" | "onOpenChange"> & { defaultTab: AddSheetTab; onClose: () => void }) {
-  const [tab, setTab] = useState<AddSheetTab>(defaultTab);
+  const [initialDraft] = useState<AddDraft | null>(() => readDraft(viewer.id));
+  const [tab, setTab] = useState<AddSheetTab>(() => {
+    if (initialDraft?.tab && (hasExpenseContent(initialDraft.expense) || hasInstallmentContent(initialDraft.installment))) {
+      return initialDraft.tab;
+    }
+    return defaultTab;
+  });
   const [pending, startTransition] = useTransition();
+  const [createdAccounts, setCreatedAccounts] = useState<BillingAccount[]>([]);
+  const [addingAcct, setAddingAcct] = useState(false);
+  const [newAcctName, setNewAcctName] = useState("");
+  const [newAcctCutoff, setNewAcctCutoff] = useState("");
+  const [newAcctDue, setNewAcctDue] = useState("5");
+  const [savingAcct, setSavingAcct] = useState(false);
 
   const owner = useMemo(() => members.find((m) => m.role === "owner") ?? viewer, [members, viewer]);
+  const allAccounts = useMemo(() => {
+    const ids = new Set(accounts.map((a) => a.id));
+    return [...accounts, ...createdAccounts.filter((a) => !ids.has(a.id))];
+  }, [accounts, createdAccounts]);
   const myAccounts = useMemo(() => {
-    const owned = accounts.filter((a) => !a.owner_member_id || a.owner_member_id === viewer.id);
-    return owned.length > 0 ? owned : accounts;
-  }, [accounts, viewer.id]);
+    const owned = allAccounts.filter((a) => !a.owner_member_id || a.owner_member_id === viewer.id);
+    return owned.length > 0 ? owned : allAccounts;
+  }, [allAccounts, viewer.id]);
   const spayAccount = useMemo(
     () => myAccounts.find((a) => /spay/i.test(a.name)) ?? myAccounts.find((a) => a.due_day !== null) ?? myAccounts[0] ?? null,
     [myAccounts],
   );
   const defaultOther = useMemo(() => members.find((m) => m.id !== owner.id) ?? members[0], [members, owner.id]);
+  const memberIdSet = useMemo(() => new Set(members.map((m) => m.id)), [members]);
 
-  const [expenseSplit, setExpenseSplit] = useState<SplitRule>(() => ({
-    mode: "equal",
-    shares: members.map((m) => ({ member_id: m.id })),
-  }));
+  const validDraftSplit = (rule: SplitRule | undefined): SplitRule | null => {
+    if (!rule || !Array.isArray(rule.shares)) return null;
+    const shares = rule.shares.filter((s) => memberIdSet.has(s.member_id));
+    if (shares.length === 0) return null;
+    return { ...rule, shares };
+  };
 
-  const [installmentSplit, setInstallmentSplit] = useState<SplitRule>(() => ({
-    mode: "full",
-    shares: defaultOther ? [{ member_id: defaultOther.id }] : [],
-  }));
+  const [expenseSplit, setExpenseSplit] = useState<SplitRule>(
+    () =>
+      validDraftSplit(initialDraft?.expenseSplit) ?? {
+        mode: "equal",
+        shares: members.map((m) => ({ member_id: m.id })),
+      },
+  );
+
+  const [installmentSplit, setInstallmentSplit] = useState<SplitRule>(
+    () =>
+      validDraftSplit(initialDraft?.installmentSplit) ?? {
+        mode: "full",
+        shares: defaultOther ? [{ member_id: defaultOther.id }] : [],
+      },
+  );
 
   const expenseForm = useForm<z.infer<typeof expenseFormSchema>>({
     resolver: zodResolver(expenseFormSchema),
     defaultValues: {
-      title: "",
-      amount: "",
-      paid_by_member_id: viewer.id,
-      category: "one_off",
-      expense_date: todayISO(),
-      due_date: "",
-      notes: "",
+      title: initialDraft?.expense?.title ?? "",
+      amount: initialDraft?.expense?.amount ?? "",
+      paid_by_member_id:
+        initialDraft?.expense?.paid_by_member_id && memberIdSet.has(initialDraft.expense.paid_by_member_id)
+          ? initialDraft.expense.paid_by_member_id
+          : viewer.id,
+      category: initialDraft?.expense?.category ?? "one_off",
+      expense_date: initialDraft?.expense?.expense_date ?? todayISO(),
+      due_date: initialDraft?.expense?.due_date ?? "",
+      notes: initialDraft?.expense?.notes ?? "",
     },
   });
 
   const installmentForm = useForm<z.infer<typeof installmentFormSchema>>({
     resolver: zodResolver(installmentFormSchema),
     defaultValues: {
-      title: "",
-      amount_mode: "total",
-      amount: "",
-      fee: "",
-      term_months: 3,
-      already_paid: 0,
-      first_cycle_month: firstCycleForPurchase(spayAccount?.cutoff_day ?? null),
-      paid_by_member_id: viewer.id,
-      billing_account_id: spayAccount?.id ?? "",
+      title: initialDraft?.installment?.title ?? "",
+      amount_mode: initialDraft?.installment?.amount_mode ?? "total",
+      amount: initialDraft?.installment?.amount ?? "",
+      fee: initialDraft?.installment?.fee ?? "",
+      term_months: initialDraft?.installment?.term_months ?? 3,
+      already_paid: initialDraft?.installment?.already_paid ?? 0,
+      first_cycle_month:
+        initialDraft?.installment?.first_cycle_month ?? firstCycleForPurchase(spayAccount?.cutoff_day ?? null),
+      paid_by_member_id:
+        initialDraft?.installment?.paid_by_member_id && memberIdSet.has(initialDraft.installment.paid_by_member_id)
+          ? initialDraft.installment.paid_by_member_id
+          : viewer.id,
+      billing_account_id:
+        initialDraft?.installment?.billing_account_id &&
+        allAccounts.some((a) => a.id === initialDraft.installment?.billing_account_id)
+          ? initialDraft.installment.billing_account_id
+          : (spayAccount?.id ?? ""),
     },
   });
 
@@ -169,19 +264,102 @@ function AddSheetBody({
       from_member_id: viewer.id,
       to_member_id: otherMembers[0]?.id ?? viewer.id,
       amount: "",
-      method: "GCash",
+      method: "MariBank",
       note: "",
     },
   });
 
-  const expAmountRaw = useWatch({ control: expenseForm.control, name: "amount" });
+  const expValues = useWatch({ control: expenseForm.control });
+  const instValues = useWatch({ control: installmentForm.control });
+
+  const expAmountRaw = expValues.amount;
   const expTotalCentavos = parsePeso(expAmountRaw ?? "") ?? 0;
 
-  const instMode = useWatch({ control: installmentForm.control, name: "amount_mode" });
-  const instAmountRaw = useWatch({ control: installmentForm.control, name: "amount" });
-  const instFeeRaw = useWatch({ control: installmentForm.control, name: "fee" });
-  const instTerm = useWatch({ control: installmentForm.control, name: "term_months" });
-  const instAccountId = useWatch({ control: installmentForm.control, name: "billing_account_id" });
+  const instMode = instValues.amount_mode ?? "total";
+  const instAmountRaw = instValues.amount;
+  const instFeeRaw = instValues.fee;
+  const instTerm = instValues.term_months ?? 3;
+  const instAccountId = instValues.billing_account_id ?? "";
+
+  const hasDraft = hasExpenseContent(expValues) || hasInstallmentContent(instValues);
+
+  useEffect(() => {
+    if (!hasDraft) {
+      writeDraft(viewer.id, null);
+      return;
+    }
+    writeDraft(viewer.id, {
+      tab,
+      expense: expValues,
+      expenseSplit,
+      installment: instValues,
+      installmentSplit,
+    });
+  }, [viewer.id, tab, expValues, expenseSplit, instValues, installmentSplit, hasDraft]);
+
+  const clearDraft = () => {
+    writeDraft(viewer.id, null);
+    expenseForm.reset({
+      title: "",
+      amount: "",
+      paid_by_member_id: viewer.id,
+      category: "one_off",
+      expense_date: todayISO(),
+      due_date: "",
+      notes: "",
+    });
+    setExpenseSplit({ mode: "equal", shares: members.map((m) => ({ member_id: m.id })) });
+    installmentForm.reset({
+      title: "",
+      amount_mode: "total",
+      amount: "",
+      fee: "",
+      term_months: 3,
+      already_paid: 0,
+      first_cycle_month: firstCycleForPurchase(spayAccount?.cutoff_day ?? null),
+      paid_by_member_id: viewer.id,
+      billing_account_id: spayAccount?.id ?? "",
+    });
+    setInstallmentSplit({ mode: "full", shares: defaultOther ? [{ member_id: defaultOther.id }] : [] });
+  };
+
+  const handleQuickAddAccount = async () => {
+    const trimmed = newAcctName.trim();
+    const due = Number(newAcctDue);
+    const cutoff = newAcctCutoff.trim() ? Number(newAcctCutoff) : null;
+    if (!trimmed) {
+      toast.error("Enter a billing account name.");
+      return;
+    }
+    if (!Number.isInteger(due) || due < 1 || due > 31) {
+      toast.error("Due day must be 1–31.");
+      return;
+    }
+    if (cutoff !== null && (!Number.isInteger(cutoff) || cutoff < 1 || cutoff > 31)) {
+      toast.error("Cut-off day must be 1–31.");
+      return;
+    }
+    setSavingAcct(true);
+    const res = await saveBillingAccount({ name: trimmed, cutoff_day: cutoff, due_day: due });
+    setSavingAcct(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    const created = res.data?.account;
+    if (created) {
+      setCreatedAccounts((prev) => [...prev, created]);
+      installmentForm.setValue("billing_account_id", created.id);
+      if (created.cutoff_day) {
+        installmentForm.setValue("first_cycle_month", firstCycleForPurchase(created.cutoff_day));
+      }
+    }
+    setNewAcctName("");
+    setNewAcctCutoff("");
+    setNewAcctDue("5");
+    setAddingAcct(false);
+    toast.success(`Added ${trimmed}`);
+  };
 
   const instPreview = useMemo(() => {
     const base = parsePeso(instAmountRaw ?? "") ?? 0;
@@ -193,7 +371,7 @@ function AddSheetBody({
     return { total, first: slices[0], rest: slices[slices.length - 1], differs: slices[0] !== slices[slices.length - 1] };
   }, [instAmountRaw, instFeeRaw, instMode, instTerm]);
 
-  const selectedAccount = accounts.find((a) => a.id === instAccountId);
+  const selectedAccount = allAccounts.find((a) => a.id === instAccountId);
 
   const settleMethod = useWatch({ control: settleForm.control, name: "method" });
 
@@ -216,6 +394,7 @@ function AddSheetBody({
         toast.error(res.error);
         return;
       }
+      writeDraft(viewer.id, null);
       toast.success(`Added ${values.title}`);
       onClose();
     });
@@ -242,6 +421,7 @@ function AddSheetBody({
         toast.error(res.error);
         return;
       }
+      writeDraft(viewer.id, null);
       toast.success(`Created ${values.term_months}-month plan for ${values.title}`);
       onClose();
     });
@@ -273,7 +453,18 @@ function AddSheetBody({
   return (
     <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
           <DrawerHeader className="px-0 pb-3">
-            <DrawerTitle>New</DrawerTitle>
+            <div className="flex items-center justify-between pr-8">
+              <DrawerTitle>New</DrawerTitle>
+              {hasDraft && (
+                <button
+                  type="button"
+                  onClick={clearDraft}
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground"
+                >
+                  Clear draft
+                </button>
+              )}
+            </div>
             <DrawerDescription className="sr-only">
               Add a new shared expense, installment plan, or settlement payment.
             </DrawerDescription>
@@ -503,31 +694,102 @@ function AddSheetBody({
                     ))}
                   </NativeSelect>
                 </div>
-                {myAccounts.length > 0 && (
-                  <div className="min-w-0 space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
                     <Label htmlFor="inst-account">Billing account</Label>
-                    <NativeSelect
-                      id="inst-account"
-                      className="min-w-0"
-                      {...installmentForm.register("billing_account_id", {
-                        onChange: (e) => {
-                          const acct = myAccounts.find((a) => a.id === e.target.value);
-                          if (acct?.cutoff_day) {
-                            installmentForm.setValue("first_cycle_month", firstCycleForPurchase(acct.cutoff_day));
-                          }
-                        },
-                      })}
+                    <button
+                      type="button"
+                      onClick={() => setAddingAcct(true)}
+                      className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline"
                     >
-                      {myAccounts.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                          {a.due_day ? ` (due ${ordinal(a.due_day)})` : ""}
-                        </option>
-                      ))}
-                    </NativeSelect>
+                      <Plus className="size-3" />
+                      <span>New</span>
+                    </button>
                   </div>
-                )}
+                  <NativeSelect
+                    id="inst-account"
+                    className="min-w-0"
+                    {...installmentForm.register("billing_account_id", {
+                      onChange: (e) => {
+                        const acct = myAccounts.find((a) => a.id === e.target.value);
+                        if (acct?.cutoff_day) {
+                          installmentForm.setValue("first_cycle_month", firstCycleForPurchase(acct.cutoff_day));
+                        }
+                      },
+                    })}
+                  >
+                    {myAccounts.length === 0 && <option value="">None</option>}
+                    {myAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                        {a.due_day ? ` (due ${ordinal(a.due_day)})` : ""}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
               </div>
+
+              <AlertDialog open={addingAcct} onOpenChange={setAddingAcct}>
+                <AlertDialogContent className="z-[60] max-w-sm rounded-2xl border-border bg-card p-5">
+                  <AlertDialogHeader className="text-left sm:place-items-start">
+                    <AlertDialogTitle className="text-base">New billing account</AlertDialogTitle>
+                    <AlertDialogDescription className="sr-only">
+                      Create a billing account with its cut-off and due day.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="quick-acct-name">Account name</Label>
+                      <Input
+                        id="quick-acct-name"
+                        value={newAcctName}
+                        onChange={(e) => setNewAcctName(e.target.value)}
+                        placeholder="e.g. Mau SPayLater, BPI CC"
+                        className="h-11"
+                        autoFocus
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="quick-acct-cutoff">Cut-off day</Label>
+                        <Input
+                          id="quick-acct-cutoff"
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={newAcctCutoff}
+                          onChange={(e) => setNewAcctCutoff(e.target.value)}
+                          placeholder="Optional"
+                          className="h-11 tabular-nums"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="quick-acct-due">Due day</Label>
+                        <Input
+                          id="quick-acct-due"
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={newAcctDue}
+                          onChange={(e) => setNewAcctDue(e.target.value)}
+                          placeholder="5"
+                          className="h-11 tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <AlertDialogFooter className="mt-1">
+                    <Button type="button" variant="outline" onClick={() => setAddingAcct(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="button" onClick={handleQuickAddAccount} disabled={savingAcct}>
+                      {savingAcct ? "Saving…" : "Add account"}
+                    </Button>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
 
               <div className="space-y-1.5">
                 <Label>Split assignment</Label>

@@ -718,7 +718,7 @@ export async function saveBillingAccount(raw: {
   name: string;
   cutoff_day?: number | null;
   due_day: number;
-}): Promise<ActionResult> {
+}): Promise<ActionResult<{ account?: BillingAccount }>> {
   try {
     const input = billingAccountInput.parse(raw);
     const { supabase, member } = await context();
@@ -730,14 +730,16 @@ export async function saveBillingAccount(raw: {
       cutoff_day: cutoffDay,
       due_day: input.due_day,
     };
-    const { error } = input.id
+    const { data: savedAccount, error } = input.id
       ? await supabase
           .from("billing_accounts")
           .update({ name: input.name, cutoff_day: cutoffDay, due_day: input.due_day })
           .eq("id", input.id)
           .eq("household_id", member.household_id)
           .eq("owner_member_id", member.id)
-      : await supabase.from("billing_accounts").insert(row);
+          .select("*")
+          .maybeSingle<BillingAccount>()
+      : await supabase.from("billing_accounts").insert(row).select("*").maybeSingle<BillingAccount>();
     if (error) throw new Error(error.code === "23505" ? "An account with that name already exists." : error.message);
 
     // Sync due_date on existing installment slices linked to this billing account.
@@ -759,7 +761,7 @@ export async function saveBillingAccount(raw: {
       }
     }
 
-    return done();
+    return done({ account: savedAccount ?? undefined });
   } catch (e) {
     return fail(e);
   }

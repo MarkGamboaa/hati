@@ -45,12 +45,30 @@ export function parsePeso(input: string): Centavos | null {
   return neg ? -value : value;
 }
 
-/** Centavos → editable string, e.g. 74950 → "749.50" */
+/** Centavos → editable string with thousands commas, e.g. 125075 → "1,250.75" */
 export function centavosToInput(centavos: Centavos): string {
   assertCentavos(centavos);
   const sign = centavos < 0 ? "-" : "";
   const abs = Math.abs(centavos);
-  return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+  const whole = String(Math.trunc(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${sign}${whole}.${String(abs % 100).padStart(2, "0")}`;
+}
+
+/**
+ * Live-format a user-typed peso input with thousands commas while preserving
+ * trailing decimal points and at most 2 decimal places.
+ * "4000" → "4,000", "12500.5" → "12,500.5", "4000." → "4,000."
+ */
+export function formatPesoInput(raw: string): string {
+  const cleaned = raw.replace(/[^0-9.]/g, "");
+  if (cleaned === "") return "";
+  const dotIdx = cleaned.indexOf(".");
+  let intPart = dotIdx === -1 ? cleaned : cleaned.slice(0, dotIdx);
+  const fracPart = dotIdx === -1 ? null : cleaned.slice(dotIdx + 1).replace(/\./g, "").slice(0, 2);
+  if (intPart === "" && fracPart !== null) intPart = "0";
+  else if (intPart.length > 1) intPart = intPart.replace(/^0+(?=\d)/, "");
+  const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return fracPart === null ? grouped : `${grouped}.${fracPart}`;
 }
 
 /**

@@ -184,15 +184,58 @@ describe("netting", () => {
 });
 
 describe("summary", () => {
-  it("matches the Messenger format", () => {
+  it("groups Messenger breakdown by category and split type", () => {
     const text = formatSummaryText(members[1], { cycle: "2026-12", members, expenses, settlements: [], accounts: [spay] });
     expect(text).toBe(
       [
         "Dec 2026 Breakdown — Sister",
-        "• SPayLater (Order X, 2/6): ₱1,500.00",
-        "• DITO Broadband (50%): ₱749.50",
-        "• Less: Meralco paid for Mark (50%): -₱1,500.00",
+        "",
+        "SPayLater · Full (₱1,500.00)",
+        "• Order X (2/6): ₱1,500.00",
+        "",
+        "Bills · 50/50 (-₱750.50)",
+        "• DITO Broadband: ₱749.50",
+        "• Less: Meralco (paid for Mark): -₱1,500.00",
+        "",
         "Net due to Mark: ₱749.50 (SPayLater due on the 27th)",
+      ].join("\n"),
+    );
+  });
+
+  it("sub-groups mixed Full and 50/50 items under One-Off", () => {
+    const mixed = [
+      exp({
+        id: "f1",
+        title: "Ikea Bedframe",
+        category: "one_off",
+        paid_by_member_id: "mark",
+        total_centavos: 599900,
+        expense_splits: [{ member_id: "sis", owed_centavos: 599900 }],
+      }),
+      exp({
+        id: "h1",
+        title: "Conti's Cake",
+        category: "one_off",
+        paid_by_member_id: "mark",
+        total_centavos: 244500,
+        expense_splits: [
+          { member_id: "mark", owed_centavos: 122250 },
+          { member_id: "sis", owed_centavos: 122250 },
+        ],
+      }),
+    ];
+    const text = formatSummaryText(members[1], { cycle: "2026-12", members, expenses: mixed, settlements: [], accounts: [] });
+    expect(text).toBe(
+      [
+        "Dec 2026 Breakdown — Sister",
+        "",
+        "One-Off (₱7,221.50)",
+        "  Full (₱5,999.00)",
+        "  • Ikea Bedframe: ₱5,999.00",
+        "  50/50 (₱1,222.50)",
+        "  • Conti's Cake: ₱1,222.50",
+        "",
+        "Net due to Mark: ₱7,221.50",
       ].join("\n"),
     );
   });

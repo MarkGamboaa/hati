@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { Check, FilePenLine, HandCoins, Pencil, Repeat, ShoppingBag, Sparkles, Trash2 } from "lucide-react";
+import { Check, FilePenLine, HandCoins, Pencil, Repeat, Search, ShoppingBag, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { deleteExpense, generateMonthBills, setExpenseAmount, setExpenseStatus, updateExpense } from "@/app/actions";
 import { MonthSwitcher } from "@/components/month-switcher";
@@ -24,7 +24,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { PesoInput } from "@/components/ui/peso-input";
 import { dateInCycle, formatCycle, formatShortDate, todayISO } from "@/lib/cycle";
-import { centavosToInput, formatPeso, parsePeso } from "@/lib/money";
+import { centavosToInput, formatPeso, parsePeso, sumCentavos } from "@/lib/money";
 import { isAllowanceExpense, type Expense, type Member, type RecurringTemplate, type SplitRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -215,6 +215,8 @@ function EditBillForm({
 
 export function BillsView({ cycle, viewer, members, expenses, templates }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
   const [editingBill, setEditingBill] = useState<Expense | null>(null);
   const [confirmDeleteBill, setConfirmDeleteBill] = useState<Expense | null>(null);
   const [generating, startGenerate] = useTransition();
@@ -250,10 +252,25 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
   }, [expenses, templates, viewer.id, cycle]);
 
   const filtered = useMemo(() => {
-    if (filter === "all") return optimisticBills;
-    if (filter === "draft") return optimisticBills.filter((e) => e.status === "draft");
-    return optimisticBills.filter((e) => e.category === filter);
-  }, [optimisticBills, filter]);
+    const q = query.trim().toLowerCase();
+    return optimisticBills.filter((e) => {
+      if (filter === "draft" && e.status !== "draft") return false;
+      if (filter === "recurring" && e.category !== "recurring") return false;
+      if (filter === "one_off" && e.category !== "one_off") return false;
+      if (unpaidOnly && e.status === "paid") return false;
+      if (!q) return true;
+      const payerName = memberMap.get(e.paid_by_member_id)?.display_name?.toLowerCase() ?? "";
+      const splitMatch = e.expense_splits.some((s) =>
+        (memberMap.get(s.member_id)?.display_name?.toLowerCase() ?? "").includes(q),
+      );
+      return (
+        e.title.toLowerCase().includes(q) ||
+        (e.notes?.toLowerCase().includes(q) ?? false) ||
+        payerName.includes(q) ||
+        splitMatch
+      );
+    });
+  }, [optimisticBills, filter, unpaidOnly, query, memberMap]);
 
   const counts = useMemo(
     () => ({
@@ -261,9 +278,45 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
       recurring: optimisticBills.filter((e) => e.category === "recurring").length,
       one_off: optimisticBills.filter((e) => e.category === "one_off").length,
       draft: optimisticBills.filter((e) => e.status === "draft").length,
+      unpaid: optimisticBills.filter((e) => e.status !== "paid").length,
     }),
     [optimisticBills],
   );
+
+  const groupedBills = useMemo(() => {
+    const classify = (b: Expense): string => {
+      if (b.status === "draft") return "Draft";
+      const nonZero = b.expense_splits.filter((s) => s.owed_centavos > 0);
+      if (nonZero.length <= 1) return "Full";
+      const amounts = nonZero.map((s) => s.owed_centavos);
+      const isEven = Math.max(...amounts) - Math.min(...amounts) <= 1;
+      if (isEven && nonZero.length === 2) return "50/50";
+      if (isEven) return `${nonZero.length}-way`;
+      return "Custom";
+    };
+    const rank = (tag: string) => {
+      if (tag === "Draft") return 0;
+      if (tag === "Full") return 1;
+      if (tag === "50/50") return 2;
+      if (tag.endsWith("-way")) return 3;
+      return 4;
+    };
+
+    const buckets = new Map<string, Expense[]>();
+    for (const b of filtered) {
+      const tag = classify(b);
+      const list = buckets.get(tag) ?? [];
+      list.push(b);
+      buckets.set(tag, list);
+    }
+    return [...buckets.entries()]
+      .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+      .map(([tag, items]) => ({
+        tag,
+        items,
+        total: sumCentavos(items.filter((i) => i.status !== "draft").map((i) => i.total_centavos)),
+      }));
+  }, [filtered]);
 
   const handleGenerate = () => {
     startGenerate(async () => {
@@ -336,39 +389,112 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
         </div>
       )}
 
-      <div
-        role="tablist"
-        aria-label="Filter bills"
-        className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1 md:inline-grid md:w-auto md:min-w-88"
-      >
-        {tabs.map((t) => (
+      <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+        <div
+          role="tablist"
+          aria-label="Filter bills"
+          className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1 md:inline-grid md:w-auto md:min-w-88"
+        >
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={filter === t.id}
+              onClick={() => setFilter(t.id)}
+              className={cn(
+                "h-9 rounded-lg text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                filter === t.id ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t.label}
+              {counts[t.id] > 0 && <span className="ml-1 opacity-60 tabular-nums">{counts[t.id]}</span>}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 md:w-56 md:flex-initial">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search bills…"
+              aria-label="Search bills"
+              className="h-9 rounded-xl bg-card pl-8 pr-8 text-xs"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
           <button
-            key={t.id}
             type="button"
-            role="tab"
-            aria-selected={filter === t.id}
-            onClick={() => setFilter(t.id)}
+            aria-pressed={unpaidOnly}
+            onClick={() => setUnpaidOnly((v) => !v)}
             className={cn(
-              "h-9 rounded-lg text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              filter === t.id ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
+              "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+              unpaidOnly
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-card text-muted-foreground hover:text-foreground",
             )}
           >
-            {t.label}
-            {counts[t.id] > 0 && <span className="ml-1 opacity-60 tabular-nums">{counts[t.id]}</span>}
+            <span>Unpaid</span>
+            {counts.unpaid > 0 && <span className="tabular-nums opacity-75">{counts.unpaid}</span>}
           </button>
-        ))}
+        </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="space-y-1.5 rounded-xl border border-dashed border-border px-5 py-10 text-center">
-          <p className="text-sm font-medium text-foreground">No bills for {formatCycle(cycle)}</p>
-          <p className="text-xs text-muted-foreground">
-            Use the New button to add an expense, or set up recurring bills in Settings.
+        <div className="space-y-2 rounded-xl border border-dashed border-border px-5 py-10 text-center">
+          <p className="text-sm font-medium text-foreground">
+            {query.trim() || unpaidOnly ? "No matching bills" : `No bills for ${formatCycle(cycle)}`}
           </p>
+          {query.trim() || unpaidOnly ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setQuery("");
+                setUnpaidOnly(false);
+              }}
+            >
+              Clear filters
+            </Button>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Use the New button to add an expense, or set up recurring bills in Settings.
+            </p>
+          )}
         </div>
       ) : (
-        <div className="divide-y divide-border overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
-          {filtered.map((bill) => {
+        <div className="space-y-5">
+          {groupedBills.map((grp) => (
+            <section key={grp.tag} className="space-y-2">
+              <div className="flex items-center justify-between px-1 text-xs font-medium text-muted-foreground">
+                <span className="inline-flex items-center gap-2">
+                  <span>{grp.tag}</span>
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-semibold tabular-nums text-foreground/80">
+                    {grp.items.length}
+                  </span>
+                </span>
+                {grp.tag !== "Draft" && (
+                  <span className="font-semibold tabular-nums text-foreground/80">{formatPeso(grp.total)}</span>
+                )}
+              </div>
+              <div className="divide-y divide-border overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
+                {grp.items.map((bill) => {
             const payer = memberMap.get(bill.paid_by_member_id)?.display_name ?? "Member";
             const isOverdue = bill.status !== "draft" && bill.status !== "paid" && bill.due_date !== null && today > bill.due_date;
             const canToggle =
@@ -484,6 +610,9 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
               </div>
             );
           })}
+              </div>
+            </section>
+          ))}
         </div>
       )}
 

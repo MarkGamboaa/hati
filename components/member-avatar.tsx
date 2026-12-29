@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 const TONES = [
@@ -26,13 +29,16 @@ export function MemberAvatar({
   const clean = name.trim();
   const initials = clean.length >= 2 ? clean.slice(0, 2) : clean || "?";
   const tone = TONES[hashIndex(clean.toLowerCase())];
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
-  if (src) {
+  if (src && failedSrc !== src) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={src}
         alt={clean}
+        referrerPolicy="no-referrer"
+        onError={() => setFailedSrc(src)}
         className={cn("size-9 shrink-0 rounded-full object-cover ring-1 ring-border", className)}
         draggable={false}
       />

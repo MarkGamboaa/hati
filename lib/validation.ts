@@ -58,7 +58,7 @@ export const settlementInput = z
     to_member_id: id,
     amount_centavos: positiveCentavos,
     cycle_month: cycle,
-    method: z.enum(["GCash", "Maya", "MariBank", "Bank Transfer", "Cash"]),
+    method: z.enum(["GCash", "Maya", "MariBank", "GoTyme", "Bank Transfer", "Cash"]),
     note: z.string().trim().max(280).optional(),
     expense_ids: z.array(id).optional(),
   })

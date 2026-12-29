@@ -21,7 +21,7 @@ const formSchema = z
     from_member_id: z.string().min(1),
     to_member_id: z.string().min(1),
     amount: z.string().min(1, "Enter an amount."),
-    method: z.enum(["GCash", "Maya", "MariBank", "Bank Transfer", "Cash"]),
+    method: z.enum(["GCash", "Maya", "MariBank", "GoTyme", "Bank Transfer", "Cash"]),
     note: z.string().max(280).optional(),
   })
   .refine((v) => v.from_member_id !== v.to_member_id, {

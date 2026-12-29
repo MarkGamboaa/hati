@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { dateInCycle, formatCycle, formatShortDate, ordinal, todayISO } from "@/lib/cycle";
 import { formatPeso, sumCentavos } from "@/lib/money";
 import { computeLedger, pairStatus } from "@/lib/netting";
+import { shareLabel } from "@/lib/split";
 import { formatSummaryText } from "@/lib/summary";
 import { isAllowanceExpense, type BillingAccount, type Expense, type Household, type Member, type Settlement, type SettlementMethod } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -113,10 +114,54 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
 
   const activeSettlements = useMemo(() => (group === "all" ? optSettlements : []), [group, optSettlements]);
 
-  const ledger = useMemo(
-    () => computeLedger(filteredExpenses, activeSettlements, memberIds),
-    [filteredExpenses, activeSettlements, memberIds],
+  const allLedger = useMemo(
+    () => computeLedger(optExpenses, optSettlements, memberIds),
+    [optExpenses, optSettlements, memberIds],
   );
+
+  const ledger = useMemo(() => {
+    if (group === "all") return allLedger;
+
+    const rawLedger = computeLedger(filteredExpenses, [], memberIds);
+    const unpaidLedger = computeLedger(
+      filteredExpenses.filter((e) => e.status !== "paid"),
+      [],
+      memberIds,
+    );
+
+    const findPair = (pairs: typeof rawLedger.pairs, a: string, b: string) =>
+      pairs.find((p) => (p.from === a && p.to === b) || (p.from === b && p.to === a));
+
+    const pairs = rawLedger.pairs.map((p) => {
+      const overall = findPair(allLedger.pairs, p.from, p.to);
+      if (!overall || overall.amount <= 0) {
+        return { ...p, amount: 0, settled: p.gross };
+      }
+
+      const unpaid = findPair(unpaidLedger.pairs, p.from, p.to);
+      const unpaidInDir =
+        !unpaid || unpaid.amount <= 0
+          ? 0
+          : unpaid.from === p.from
+            ? unpaid.amount
+            : 0;
+      const overallInDir = overall.from === p.from ? overall.amount : 0;
+      const remaining = Math.min(unpaidInDir, overallInDir);
+      return {
+        ...p,
+        amount: remaining,
+        settled: Math.max(0, p.gross - remaining),
+      };
+    });
+
+    const net: Record<string, number> = Object.fromEntries(memberIds.map((id) => [id, 0]));
+    for (const p of pairs) {
+      net[p.from] = (net[p.from] ?? 0) - p.amount;
+      net[p.to] = (net[p.to] ?? 0) + p.amount;
+    }
+
+    return { net, pairs, debts: pairs.filter((p) => p.amount > 0) };
+  }, [group, allLedger, filteredExpenses, memberIds]);
 
   const { toPay, toCollect } = useMemo(() => {
     let pay = 0;
@@ -296,6 +341,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
     type Item = {
       id: string;
       title: string;
+      splitTag: string;
       meta: string | null;
       amount: number; // positive = they owe you, negative = you owe them
       paid: boolean;
@@ -337,6 +383,19 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         label = "One-Off";
       }
 
+      const share = Math.abs(signed);
+      const nonZero = e.expense_splits.filter((sp) => sp.owed_centavos > 0);
+      let splitTag: string;
+      if (nonZero.length <= 1 || share >= e.total_centavos) {
+        splitTag = "Full";
+      } else {
+        const amounts = nonZero.map((sp) => sp.owed_centavos);
+        const isEven = Math.max(...amounts) - Math.min(...amounts) <= 1;
+        if (isEven && nonZero.length === 2) splitTag = "50/50";
+        else if (isEven) splitTag = `${nonZero.length}-way`;
+        else splitTag = shareLabel(share, e.total_centavos);
+      }
+
       const meta =
         e.category === "installment" && e.installment_no && e.installment_total
           ? `${e.installment_no}/${e.installment_total}`
@@ -347,6 +406,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       addItem(key, label, {
         id: e.id,
         title: e.title,
+        splitTag,
         meta,
         amount: signed,
         paid: e.status === "paid",
@@ -368,7 +428,28 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         amount: s.from_member_id === memberId ? -s.amount_centavos : s.amount_centavos,
       }));
 
-    return { groups: [...groups.values()], payments };
+    const splitRank = (tag: string) => {
+      if (tag === "Full") return 0;
+      if (tag === "50/50") return 1;
+      if (tag.endsWith("-way")) return 2;
+      return 3;
+    };
+
+    const grouped = [...groups.values()].map((g) => {
+      const buckets = new Map<string, { tag: string; items: Item[]; subtotal: number }>();
+      for (const item of g.items) {
+        const b = buckets.get(item.splitTag) ?? { tag: item.splitTag, items: [], subtotal: 0 };
+        b.items.push(item);
+        b.subtotal += item.amount;
+        buckets.set(item.splitTag, b);
+      }
+      const subgroups = [...buckets.values()].sort(
+        (a, b) => splitRank(a.tag) - splitRank(b.tag) || a.tag.localeCompare(b.tag),
+      );
+      return { ...g, subgroups };
+    });
+
+    return { groups: grouped, payments };
   };
 
   return (
@@ -632,16 +713,6 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                       </button>
 
                       <div className="flex shrink-0 items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => copySummary(m)}
-                          aria-label={`Copy ${m.display_name}'s breakdown`}
-                          className="text-muted-foreground hover:text-foreground"
-                        >
-                          {copiedId === m.id ? <Check className="size-4 text-positive" /> : <Copy className="size-4" />}
-                        </Button>
                         {pair && pair.amount > 0 && (
                           <Button
                             type="button"
@@ -653,6 +724,16 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                             Settle
                           </Button>
                         )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => copySummary(m)}
+                          aria-label={`Copy ${m.display_name}'s breakdown`}
+                          className="text-muted-foreground hover:text-foreground"
+                        >
+                          {copiedId === m.id ? <Check className="size-4 text-positive" /> : <Copy className="size-4" />}
+                        </Button>
                       </div>
                     </div>
 
@@ -663,37 +744,54 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                         ) : (
                           <div className="space-y-3">
                             {detail.groups.map((g) => (
-                              <div key={g.label} className="space-y-1.5">
+                              <div key={g.label} className="space-y-2">
                                 <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-                                  <span>{g.label}</span>
+                                  <span>
+                                    {g.label}
+                                    {g.subgroups.length === 1 ? ` · ${g.subgroups[0].tag}` : ""}
+                                  </span>
                                   <span className="tabular-nums text-foreground/80">
                                     {masked ? "₱••••" : `${g.subtotal < 0 ? "-" : ""}${formatPeso(Math.abs(g.subtotal))}`}
                                   </span>
                                 </div>
-                                <div className="space-y-1">
-                                  {g.items.map((item) => (
-                                    <div key={item.id} className="flex items-center justify-between gap-3 py-0.5">
-                                      <div className="flex min-w-0 items-center gap-1.5">
-                                        <span className="truncate text-foreground">{item.title}</span>
-                                        {item.meta && (
-                                          <span className="shrink-0 text-[11px] text-muted-foreground">{item.meta}</span>
-                                        )}
-                                        {item.paid && (
-                                          <span className="shrink-0 rounded-full bg-positive-subtle px-1.5 py-0.5 text-[10px] font-medium text-positive">
-                                            Paid
+                                <div className="space-y-2.5">
+                                  {g.subgroups.map((sg) => (
+                                    <div key={sg.tag} className="space-y-1">
+                                      {g.subgroups.length > 1 && (
+                                        <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">
+                                          <span>{sg.tag}</span>
+                                          <span className="tabular-nums">
+                                            {masked
+                                              ? "₱••••"
+                                              : `${sg.subtotal < 0 ? "-" : ""}${formatPeso(Math.abs(sg.subtotal))}`}
                                           </span>
-                                        )}
-                                      </div>
-                                      <span
-                                        className={cn(
-                                          "shrink-0 font-medium tabular-nums",
-                                          item.amount > 0 ? "text-positive" : "text-negative",
-                                        )}
-                                      >
-                                        {masked
-                                          ? "₱••••"
-                                          : `${item.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(item.amount))}`}
-                                      </span>
+                                        </div>
+                                      )}
+                                      {sg.items.map((item) => (
+                                        <div key={item.id} className="flex items-center justify-between gap-3 py-0.5">
+                                          <div className="flex min-w-0 items-center gap-1.5">
+                                            <span className="truncate text-foreground">{item.title}</span>
+                                            {item.meta && (
+                                              <span className="shrink-0 text-[11px] text-muted-foreground">{item.meta}</span>
+                                            )}
+                                            {item.paid && (
+                                              <span className="shrink-0 rounded-full bg-positive-subtle px-1.5 py-0.5 text-[10px] font-medium text-positive">
+                                                Paid
+                                              </span>
+                                            )}
+                                          </div>
+                                          <span
+                                            className={cn(
+                                              "shrink-0 font-medium tabular-nums",
+                                              item.amount > 0 ? "text-positive" : "text-negative",
+                                            )}
+                                          >
+                                            {masked
+                                              ? "₱••••"
+                                              : `${item.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(item.amount))}`}
+                                          </span>
+                                        </div>
+                                      ))}
                                     </div>
                                   ))}
                                 </div>
