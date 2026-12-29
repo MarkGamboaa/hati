@@ -707,7 +707,7 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="tpl-day">1st day</Label>
                       <Input
@@ -734,15 +734,15 @@ export function SettingsView({ household, viewer, isOwner, members, accounts, te
                         className="h-11 tabular-nums"
                       />
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="tpl-amount">Amount</Label>
-                      <PesoInput
-                        id="tpl-amount"
-                        value={tplAmount}
-                        onChange={(e) => setTplAmount(e.target.value)}
-                        placeholder="2500"
-                      />
-                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="tpl-amount">Amount</Label>
+                    <PesoInput
+                      id="tpl-amount"
+                      value={tplAmount}
+                      onChange={(e) => setTplAmount(e.target.value)}
+                      placeholder="2,500"
+                    />
                   </div>
                 </>
               ) : (

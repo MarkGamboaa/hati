@@ -62,11 +62,16 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
 
   useEffect(() => {
     if (!fullscreenMemberId) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !selectedExpenseId) setFullscreenMemberId(null);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [fullscreenMemberId, selectedExpenseId]);
 
   const [optSettlements, applySettlement] = useOptimistic(
@@ -156,18 +161,19 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       }
 
       const unpaid = findPair(unpaidLedger.pairs, p.from, p.to);
-      const unpaidInDir =
-        !unpaid || unpaid.amount <= 0
-          ? 0
-          : unpaid.from === p.from
-            ? unpaid.amount
-            : 0;
-      const overallInDir = overall.from === p.from ? overall.amount : 0;
-      const remaining = Math.min(unpaidInDir, overallInDir);
+      if (!unpaid || unpaid.amount <= 0) {
+        return { ...p, amount: 0, settled: p.gross };
+      }
+
+      // Preserve the actual unpaid direction inside this filtered tab.
+      const remaining =
+        overall.from === unpaid.from ? Math.min(unpaid.amount, overall.amount) : unpaid.amount;
       return {
-        ...p,
+        from: unpaid.from,
+        to: unpaid.to,
         amount: remaining,
-        settled: Math.max(0, p.gross - remaining),
+        gross: unpaid.from === p.from ? p.gross : unpaid.gross,
+        settled: Math.max(0, (unpaid.from === p.from ? p.gross : unpaid.gross) - remaining),
       };
     });
 
@@ -384,9 +390,9 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
       amount: number; // positive = they owe you, negative = you owe them
       paid: boolean;
     };
-    const groups = new Map<string, { label: string; items: Item[]; subtotal: number }>();
+    const groups = new Map<string, { key: string; label: string; items: Item[]; subtotal: number }>();
     const addItem = (key: string, label: string, item: Item) => {
-      const existing = groups.get(key) ?? { label, items: [], subtotal: 0 };
+      const existing = groups.get(key) ?? { key, label, items: [], subtotal: 0 };
       existing.items.push(item);
       existing.subtotal += item.amount;
       groups.set(key, existing);
@@ -792,14 +798,14 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                               <button
                                 type="button"
                                 onClick={() => setFullscreenMemberId(m.id)}
-                                className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                                className="relative inline-flex items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                               >
                                 <Maximize2 className="size-3" aria-hidden="true" />
                                 <span>Full view</span>
                               </button>
                             </div>
                             {detail.groups.map((g) => (
-                              <div key={g.label} className="space-y-2">
+                              <div key={g.key} className="space-y-2">
                                 <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
                                   <span>
                                     {g.label}
@@ -1073,10 +1079,10 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
             role="dialog"
             aria-modal="true"
             aria-label={`${fullscreenMember.display_name} breakdown`}
-            className="fixed inset-0 z-50 flex flex-col bg-background"
+            className="fixed inset-0 z-[45] flex flex-col bg-background"
           >
             {/* Clean Minimal Top Nav */}
-            <header className="sticky top-0 z-10 border-b border-border/60 bg-background/90 backdrop-blur-md">
+            <header className="sticky top-0 z-10 border-b border-border/60 bg-background/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
               <div className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between gap-3 px-4">
                 <button
                   type="button"
@@ -1107,7 +1113,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
             </header>
 
             <div className="flex-1 overflow-y-auto">
-              <div className="mx-auto w-full max-w-2xl space-y-6 px-4 pt-5 pb-14">
+              <div className="mx-auto w-full max-w-2xl space-y-6 px-4 pt-5 pb-[calc(3.5rem+env(safe-area-inset-bottom))]">
                 {/* Person Balance Hero Card (matches Home gradient hero) */}
                 <section
                   className={cn(
@@ -1184,7 +1190,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                 ) : (
                   <div className="space-y-5">
                     {detail.groups.map((g) => (
-                      <section key={g.label} className="space-y-2">
+                      <section key={g.key} className="space-y-2">
                         <div className="flex items-center justify-between px-1 text-xs font-medium text-muted-foreground">
                           <span className="inline-flex items-center gap-2">
                             <span>
@@ -1333,7 +1339,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
         open={selectedExpense !== null}
         onOpenChange={(open) => !open && setSelectedExpenseId(null)}
       >
-        <AlertDialogContent className="z-[70] max-w-sm rounded-2xl border-border bg-card p-5">
+        <AlertDialogContent className="max-w-sm rounded-2xl border-border bg-card p-5">
           {selectedExpense && (() => {
             const exp = selectedExpense;
             const payer = memberMap.get(exp.paid_by_member_id)?.display_name ?? "Member";
@@ -1352,7 +1358,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                 <AlertDialogHeader className="text-left sm:place-items-start">
                   <div className="flex w-full items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <AlertDialogTitle className="truncate text-base">{exp.title}</AlertDialogTitle>
+                      <AlertDialogTitle className="line-clamp-2 text-base">{exp.title}</AlertDialogTitle>
                       <AlertDialogDescription className="mt-0.5 text-xs">
                         {acct
                           ? `${acct.name}${exp.installment_no && exp.installment_total ? ` · ${exp.installment_no}/${exp.installment_total}` : ""}`
@@ -1442,14 +1448,7 @@ export function HomeDashboard({ cycle, household, viewer, members, accounts, exp
                         <span>{exp.status === "paid" ? "Unpay" : "Mark paid"}</span>
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setSelectedExpenseId(null)}
-                    >
-                      Close
-                    </Button>
+                    <AlertDialogCancel className="h-8 rounded-lg px-3 text-xs">Close</AlertDialogCancel>
                   </div>
                 </AlertDialogFooter>
               </>

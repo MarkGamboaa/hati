@@ -229,7 +229,9 @@ export async function generateMonthBills(rawCycle: string): Promise<ActionResult
         return days
           .map((day) => {
             const due = dateInCycle(cycle, day);
-            if (have.has(`${t.id}|${due}`)) return null;
+            const dedupeKey = `${t.id}|${due}`;
+            if (have.has(dedupeKey)) return null;
+            have.add(dedupeKey);
             return {
               expense: {
                 household_id: hid,
@@ -339,7 +341,8 @@ export async function setExpensesStatusBatch(
       .neq("status", "draft")
       .select("id");
     if (error) throw new Error(error.message);
-    return done({ updated: data?.length ?? 0 });
+    if (!data?.length) throw new Error("You can only change expenses you added or paid.");
+    return done({ updated: data.length });
   } catch (e) {
     return fail(e);
   }
@@ -352,6 +355,15 @@ export async function updateExpense(rawId: string, raw: ExpenseInput): Promise<A
     const { supabase, memberIds } = await context();
     assertMember(memberIds, input.paid_by_member_id, ...input.split.shares.map((s) => s.member_id));
     const splits = resolveSplits(input.total_centavos, input.split, memberIds);
+
+    // Update amount & splits first while the caller still passes exp_update RLS
+    // (in case a non-creator payer is reassigning paid_by_member_id to someone else).
+    const { error } = await supabase.rpc("update_expense_amount", {
+      p_expense_id: id,
+      p_total: input.total_centavos,
+      p_splits: splits,
+    });
+    if (error) throw new Error(error.message);
 
     const { data, error: metaErr } = await supabase
       .from("expenses")
@@ -368,12 +380,6 @@ export async function updateExpense(rawId: string, raw: ExpenseInput): Promise<A
     if (metaErr) throw new Error(metaErr.message);
     if (!data?.length) throw new Error("You can only edit bills you added or paid.");
 
-    const { error } = await supabase.rpc("update_expense_amount", {
-      p_expense_id: id,
-      p_total: input.total_centavos,
-      p_splits: splits,
-    });
-    if (error) throw new Error(error.message);
     return done();
   } catch (e) {
     return fail(e);
@@ -442,24 +448,23 @@ export async function updateInstallmentPlan(rawPlanId: string, raw: UpdateInstal
         const sliceTotal = newAmounts[idx] ?? newAmounts[newAmounts.length - 1];
         const sliceSplits = resolveSplits(sliceTotal, input.split, memberIds);
 
-        const [{ error: uErr }, { error: aErr }] = await Promise.all([
-          supabase
-            .from("expenses")
-            .update({
-              title: input.title,
-              paid_by_member_id: input.paid_by_member_id,
-              billing_account_id: account?.id ?? null,
-              due_date: account?.due_day ? dateInCycle(s.cycle_month, account.due_day) : null,
-            })
-            .eq("id", s.id),
-          supabase.rpc("update_expense_amount", {
-            p_expense_id: s.id,
-            p_total: sliceTotal,
-            p_splits: sliceSplits,
-          }),
-        ]);
-        if (uErr) throw new Error(uErr.message);
+        const { error: aErr } = await supabase.rpc("update_expense_amount", {
+          p_expense_id: s.id,
+          p_total: sliceTotal,
+          p_splits: sliceSplits,
+        });
         if (aErr) throw new Error(aErr.message);
+
+        const { error: uErr } = await supabase
+          .from("expenses")
+          .update({
+            title: input.title,
+            paid_by_member_id: input.paid_by_member_id,
+            billing_account_id: account?.id ?? null,
+            due_date: account?.due_day ? dateInCycle(s.cycle_month, account.due_day) : null,
+          })
+          .eq("id", s.id);
+        if (uErr) throw new Error(uErr.message);
       }),
     );
 
@@ -574,6 +579,14 @@ export async function recordSettlement(raw: SettlementInput): Promise<ActionResu
       const ledger = computeLedger(cycleExpenses, cycleSettlements, memberIds);
       const involved = new Set([input.from_member_id, input.to_member_id]);
       const selectedIds = new Set(input.expense_ids ?? []);
+      const selectedSharesTotal = cycleExpenses
+        .filter((e) => selectedIds.has(e.id) && e.status !== "draft" && e.status !== "paid" && e.paid_by_member_id === input.to_member_id)
+        .reduce(
+          (sum, e) => sum + (e.expense_splits.find((s) => s.member_id === input.from_member_id)?.owed_centavos ?? 0),
+          0,
+        );
+      const canAutoMarkSelected = selectedIds.size > 0 && selectedSharesTotal > 0 && input.amount_centavos >= selectedSharesTotal;
+
       const toMarkPaid = cycleExpenses
         .filter((e) => {
           if (e.status === "draft" || e.status === "paid") return false;
@@ -582,8 +595,8 @@ export async function recordSettlement(raw: SettlementInput): Promise<ActionResu
             .filter((s) => s.member_id !== e.paid_by_member_id && s.owed_centavos > 0)
             .map((s) => s.member_id);
           if (otherDebtors.length === 0) return false;
-          // If the user explicitly picked specific bills (e.g. "Meralco only") and this payer-debtor covers it, mark paid.
-          if (selectedIds.has(e.id) && otherDebtors.length === 1 && otherDebtors[0] === input.from_member_id) {
+          // Only auto-mark explicitly selected bills if the payment amount actually covers their combined shares.
+          if (canAutoMarkSelected && selectedIds.has(e.id) && otherDebtors.length === 1 && otherDebtors[0] === input.from_member_id) {
             return true;
           }
           // Otherwise, mark paid once every other person in the split has no remaining debt to the payer.
@@ -762,6 +775,7 @@ export async function saveBillingAccount(raw: {
           .maybeSingle<BillingAccount>()
       : await supabase.from("billing_accounts").insert(row).select("*").maybeSingle<BillingAccount>();
     if (error) throw new Error(error.code === "23505" ? "An account with that name already exists." : error.message);
+    if (!savedAccount) throw new Error("You can only edit billing accounts you created.");
 
     // Sync due_date on existing installment slices linked to this billing account.
     if (input.id) {

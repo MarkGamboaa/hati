@@ -134,7 +134,7 @@ begin
             where coalesce((s->>'value')::bigint, 0) > 0
           ),
           totals as (
-            select sum(weight) as wsum from raw
+            select sum(weight)::bigint as wsum from raw
           ),
           calc as (
             select
@@ -163,7 +163,7 @@ begin
 
         else
           -- 'equal'
-          select array_agg(m.id order by m.created_at, m.id)
+          select array_agg(m.id order by m.sort_order, m.created_at, m.id)
           into v_member_ids
           from public.members m
           where m.household_id = t.household_id

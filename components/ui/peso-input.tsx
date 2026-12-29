@@ -24,8 +24,15 @@ function PesoInput({ className, containerClassName, onChange, value, defaultValu
     const el = e.target;
     const raw = el.value;
     const caret = el.selectionStart ?? raw.length;
-    const tokensBefore = raw.slice(0, caret).replace(/[^0-9.]/g, "").length;
+    const cleanedRaw = raw.replace(/[^0-9.]/g, "");
+    let tokensBefore = raw.slice(0, caret).replace(/[^0-9.]/g, "").length;
     const formatted = formatPesoInput(raw);
+
+    // If formatPesoInput synthesized a leading "0" for a bare leading dot (".5" -> "0.5"),
+    // shift the caret past the synthesized zero so typing ".50" yields "0.50" instead of "50.".
+    if (cleanedRaw.startsWith(".") && tokensBefore > 0) {
+      tokensBefore += 1;
+    }
 
     if (el.value !== formatted) {
       el.value = formatted;

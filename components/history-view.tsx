@@ -30,8 +30,14 @@ type Props = {
 };
 
 function escapeCsvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  if (/[",\r\n]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
+  return safe;
+}
+
+function manilaDateISO(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso.slice(0, 10) : todayISO(d);
 }
 
 export function HistoryView({ viewer, members, settlements }: Props) {
@@ -112,7 +118,7 @@ export function HistoryView({ viewer, members, settlements }: Props) {
     }
     const header = ["Date", "Month", "From", "To", "Method", "Amount (PHP)", "Note"];
     const rows = filtered.map((s) => [
-      s.settled_at ? s.settled_at.slice(0, 10) : "",
+      s.settled_at ? manilaDateISO(s.settled_at) : "",
       formatCycle(s.cycle_month),
       memberMap.get(s.from_member_id)?.display_name ?? "Member",
       memberMap.get(s.to_member_id)?.display_name ?? "Member",
@@ -197,19 +203,24 @@ export function HistoryView({ viewer, members, settlements }: Props) {
               type="button"
               onClick={() => setQuery("")}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className="absolute right-0.5 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
             >
               <X className="size-3.5" />
             </button>
           )}
         </div>
 
-        <div className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
+        <div
+          role="group"
+          aria-label="Filter payments"
+          className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
+        >
           <button
             type="button"
+            aria-pressed={personId === "all"}
             onClick={() => setPersonId("all")}
             className={cn(
-              "inline-flex h-8 shrink-0 items-center rounded-full px-3 text-xs font-medium transition-colors",
+              "inline-flex h-9 shrink-0 items-center rounded-full px-3 text-xs font-medium transition-colors",
               personId === "all"
                 ? "bg-foreground text-background"
                 : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
@@ -221,9 +232,10 @@ export function HistoryView({ viewer, members, settlements }: Props) {
             <button
               key={m.id}
               type="button"
+              aria-pressed={personId === m.id}
               onClick={() => setPersonId(personId === m.id ? "all" : m.id)}
               className={cn(
-                "inline-flex h-8 shrink-0 items-center rounded-full px-3 text-xs font-medium transition-colors",
+                "inline-flex h-9 shrink-0 items-center rounded-full px-3 text-xs font-medium transition-colors",
                 personId === m.id
                   ? "bg-foreground text-background"
                   : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
@@ -240,9 +252,10 @@ export function HistoryView({ viewer, members, settlements }: Props) {
                 <button
                   key={m}
                   type="button"
+                  aria-pressed={method === m}
                   onClick={() => setMethod(method === m ? "all" : m)}
                   className={cn(
-                    "inline-flex h-8 shrink-0 items-center rounded-full px-3 text-xs font-medium transition-colors",
+                    "inline-flex h-9 shrink-0 items-center rounded-full px-3 text-xs font-medium transition-colors",
                     method === m
                       ? "bg-primary text-primary-foreground"
                       : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
@@ -310,7 +323,7 @@ export function HistoryView({ viewer, members, settlements }: Props) {
                           </p>
                           <p className="truncate text-xs text-muted-foreground">
                             {s.method}
-                            {s.settled_at ? ` · ${formatShortDate(s.settled_at)}` : ""}
+                            {s.settled_at ? ` · ${formatShortDate(manilaDateISO(s.settled_at))}` : ""}
                             {s.note ? ` · ${s.note}` : ""}
                           </p>
                         </div>
@@ -332,7 +345,7 @@ export function HistoryView({ viewer, members, settlements }: Props) {
                             size="icon-sm"
                             onClick={() => setConfirmDelete(s)}
                             aria-label="Remove payment"
-                            className="size-8 text-muted-foreground hover:text-negative"
+                            className="relative size-9 text-muted-foreground after:absolute after:-inset-1 after:content-[''] hover:text-negative"
                           >
                             <Trash2 className="size-3.5" aria-hidden="true" />
                           </Button>

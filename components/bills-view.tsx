@@ -367,7 +367,10 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
       setOptimistic({ type: "statusBatch", ids, status });
       const res = await setExpensesStatusBatch(ids, status);
       if (!res.ok) toast.error(res.error);
-      else toast.success(`Marked ${ids.length} ${ids.length === 1 ? "item" : "items"} as ${status}`);
+      else {
+        const n = res.data?.updated ?? ids.length;
+        toast.success(`Marked ${n} ${n === 1 ? "item" : "items"} as ${status}`);
+      }
     });
   };
 
@@ -488,7 +491,7 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute right-0.5 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
               >
                 <X className="size-3.5" />
               </button>
@@ -549,7 +552,7 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
             </Button>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Use the New button to add an expense, or set up recurring bills in Settings.
+              Tap + to add an expense, or set up recurring bills in Settings.
             </p>
           )}
         </div>
@@ -597,9 +600,22 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
             return (
               <div
                 key={bill.id}
+                role={selectMode && canToggle ? "checkbox" : undefined}
+                aria-checked={selectMode && canToggle ? isSelected : undefined}
+                tabIndex={selectMode && canToggle ? 0 : undefined}
                 onClick={selectMode && canToggle ? () => toggleSelectId(bill.id) : undefined}
+                onKeyDown={
+                  selectMode && canToggle
+                    ? (e) => {
+                        if (e.key === " " || e.key === "Enter") {
+                          e.preventDefault();
+                          toggleSelectId(bill.id);
+                        }
+                      }
+                    : undefined
+                }
                 className={cn(
-                  "space-y-2.5 px-4 py-4 transition-colors",
+                  "space-y-2.5 px-4 py-4 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   selectMode && canToggle ? "cursor-pointer" : "",
                   isSelected ? "bg-primary/8" : "hover:bg-muted/25",
                 )}
@@ -715,7 +731,7 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
       )}
 
       {selectMode && (
-        <div className="fixed inset-x-4 bottom-24 z-40 mx-auto flex max-w-lg items-center justify-between gap-2 rounded-2xl border border-border bg-card/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md md:bottom-6 md:left-64 md:right-8 md:max-w-xl">
+        <div className="fixed inset-x-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-[45] mx-auto flex max-w-lg items-center justify-between gap-2 rounded-2xl border border-border bg-card/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md md:bottom-6 md:left-68 md:right-8 md:max-w-xl">
           <div className="flex min-w-0 items-center gap-2 text-xs">
             <span className="font-semibold tabular-nums text-foreground">
               {activeSelectedIds.length} selected
@@ -728,7 +744,7 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                 const allPicked = target.every((id) => activeSelectedIds.includes(id));
                 setSelectedIds(allPicked ? [] : target);
               }}
-              className="truncate font-medium text-primary hover:underline"
+              className="min-h-9 truncate px-1.5 font-medium text-primary hover:underline"
             >
               {(() => {
                 const unpaidIds = selectableBills.filter((b) => b.status !== "paid").map((b) => b.id);
@@ -745,7 +761,7 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-8 rounded-full px-3 text-xs"
+                className="h-9 rounded-full px-3 text-xs"
                 onClick={() => handleBatchStatus("unpaid")}
               >
                 Unpay
@@ -755,7 +771,7 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
               type="button"
               size="sm"
               disabled={activeSelectedIds.length === 0}
-              className="h-8 rounded-full px-3.5 text-xs"
+              className="h-9 rounded-full px-3.5 text-xs"
               onClick={() => handleBatchStatus("paid")}
             >
               <Check className="size-3.5" aria-hidden="true" />
@@ -767,11 +783,11 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
 
       <Drawer open={editingBill !== null} onOpenChange={(open) => !open && setEditingBill(null)}>
         <DrawerContent>
-          <div className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-6">
+          <div className="mx-auto w-full max-w-lg px-4 pb-6">
             <DrawerHeader className="px-0">
-              <DrawerTitle>Edit bill</DrawerTitle>
+              <DrawerTitle>{editingBill?.category === "recurring" ? "Edit bill" : "Edit expense"}</DrawerTitle>
               <DrawerDescription className="sr-only">
-                Update the bill title, amount, payer, due date, or split assignment.
+                Update the title, amount, payer, due date, or split assignment.
               </DrawerDescription>
             </DrawerHeader>
             {editingBill && (
@@ -789,7 +805,9 @@ export function BillsView({ cycle, viewer, members, expenses, templates }: Props
       <AlertDialog open={confirmDeleteBill !== null} onOpenChange={(open) => !open && setConfirmDeleteBill(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete paid bill?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {confirmDeleteBill?.category === "recurring" ? "Delete paid bill?" : "Delete paid expense?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {confirmDeleteBill?.title} is marked Paid. Deleting it won&apos;t remove recorded payments under Home.
             </AlertDialogDescription>

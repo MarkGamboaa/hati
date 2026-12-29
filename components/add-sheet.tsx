@@ -225,7 +225,7 @@ function AddSheetBody({
           ? initialDraft.expense.paid_by_member_id
           : viewer.id,
       category: initialDraft?.expense?.category ?? "one_off",
-      expense_date: initialDraft?.expense?.expense_date ?? todayISO(),
+      expense_date: todayISO(),
       due_date: initialDraft?.expense?.due_date ?? "",
       notes: initialDraft?.expense?.notes ?? "",
     },
@@ -288,9 +288,11 @@ function AddSheetBody({
       writeDraft(viewer.id, null);
       return;
     }
+    const { expense_date: _ignoreDate, ...restExpense } = expValues;
+    void _ignoreDate;
     writeDraft(viewer.id, {
-      tab,
-      expense: expValues,
+      tab: tab === "settle" ? undefined : tab,
+      expense: restExpense,
       expenseSplit,
       installment: instValues,
       installmentSplit,
@@ -709,14 +711,15 @@ function AddSheetBody({
                   <NativeSelect
                     id="inst-account"
                     className="min-w-0"
-                    {...installmentForm.register("billing_account_id", {
-                      onChange: (e) => {
-                        const acct = myAccounts.find((a) => a.id === e.target.value);
-                        if (acct?.cutoff_day) {
-                          installmentForm.setValue("first_cycle_month", firstCycleForPurchase(acct.cutoff_day));
-                        }
-                      },
-                    })}
+                    value={instAccountId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      installmentForm.setValue("billing_account_id", nextId, { shouldDirty: true });
+                      const acct = myAccounts.find((a) => a.id === nextId);
+                      if (acct?.cutoff_day) {
+                        installmentForm.setValue("first_cycle_month", firstCycleForPurchase(acct.cutoff_day));
+                      }
+                    }}
                   >
                     {myAccounts.length === 0 && <option value="">None</option>}
                     {myAccounts.map((a) => (
@@ -730,7 +733,7 @@ function AddSheetBody({
               </div>
 
               <AlertDialog open={addingAcct} onOpenChange={setAddingAcct}>
-                <AlertDialogContent className="z-[60] max-w-sm rounded-2xl border-border bg-card p-5">
+                <AlertDialogContent className="max-w-sm rounded-2xl border-border bg-card p-5">
                   <AlertDialogHeader className="text-left sm:place-items-start">
                     <AlertDialogTitle className="text-base">New billing account</AlertDialogTitle>
                     <AlertDialogDescription className="sr-only">
